@@ -20,7 +20,7 @@ Additional boundary: when a provider match has no plain lyrics, the Worker tries
 - Final automated checks: `npm test -- --reporter=dot` — **674 passed, 0 failed across 161 files**; `npm run typecheck` — **passed**; `npx expo export --platform web` — **passed**, with static output generated in `dist/`.
 - The test output includes existing `react-test-renderer` deprecation and React `act(...)` environment warnings. They did not fail tests.
 - Lint was not run successfully: `expo lint` attempted to install ESLint packages, but network access is disabled in this environment.
-- EAS deployment was attempted with `npx --yes eas-cli@latest deploy`, but the CLI download stalled because network access is unavailable here. The web export exists locally, but no hosted EAS update URL has been created from this workspace. A temporary Expo Go tunnel is now running separately; its QR expires when Metro stops.
+- The first EAS attempt was blocked by the sandbox network. After network access was enabled, `npx eas-cli@latest update --branch testing --environment preview --message "Prototype 9 and 10: lyric search and accessibility" --platform all` published successfully for Android and iOS (runtime `1.0.0`). Update group: `5216857d-4cd5-4bf3-8f1a-1a0145683a93`; [open it in Expo](https://expo.dev/accounts/smu-c3-mobile-fall-26/projects/lyric-finder/updates/5216857d-4cd5-4bf3-8f1a-1a0145683a93). A temporary Expo Go tunnel also runs separately; its QR expires when Metro stops.
 - Prototype 9 search behavior and its test cases are committed as `118440e` (`Prototype 9: expand lyric search and test matching`).
 - Prototype 10 accessibility and UI changes are committed as `c7656bd` (`Prototype 10: improve accessibility and mobile navigation`).
 
