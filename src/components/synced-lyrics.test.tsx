@@ -25,7 +25,8 @@ describe('SyncedLyrics', () => {
   it('renders plain provider lyrics when timed lyrics are unavailable', () => {
     let panel: ReturnType<typeof create>;
     act(() => { panel = create(<SyncedLyrics lines={[]} currentSeconds={0} isLoading={false} message="Timed lyrics aren’t available for this song." plainLyrics="Hello, it is me" />); });
-    expect(panel!.root.findByProps({ children: 'Hello, it is me' })).toBeTruthy();
+    const plainLyrics = panel!.root.findByProps({ children: 'Hello, it is me' });
+    expect(plainLyrics.props.allowFontScaling).toBe(true);
     expect(() => panel!.root.findByProps({ children: 'Timed lyrics aren’t available for this song.' })).toThrow();
   });
 

@@ -143,8 +143,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       error,
       isLiked: (songId) => data.likedSongs.some((song) => song.id === songId),
       isFavorite: (songId) => data.favoriteSongIds.includes(songId),
-      toggleSong: (song) => { update((library) => toggleLikedSong(library, toSavedSong(song))); provideActionFeedback(); },
-      toggleFavorite: (song) => { update((library) => toggleFavoriteSong(library, toSavedSong(song))); provideActionFeedback(); },
+      toggleSong: (song) => {
+        const removing = dataRef.current.likedSongs.some((item) => item.id === song.id);
+        update((library) => toggleLikedSong(library, toSavedSong(song)));
+        provideActionFeedback(removing ? 'removed' : 'saved');
+      },
+      toggleFavorite: (song) => {
+        const removing = dataRef.current.favoriteSongIds.includes(song.id);
+        update((library) => toggleFavoriteSong(library, toSavedSong(song)));
+        provideActionFeedback(removing ? 'removed' : 'saved');
+      },
       create,
       removePlaylist: (playlistId) => update((library) => deletePlaylist(library, playlistId)),
       renamePlaylist: (playlistId, name) => update((library) => renamePlaylist(library, playlistId, name)),
@@ -156,8 +164,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       provideActionFeedback();
     }
       },
-      removeFromPlaylist: (playlistId, songId) =>
-        update((library) => removeSongFromPlaylist(library, playlistId, songId)),
+      removeFromPlaylist: (playlistId, songId) => {
+        const playlist = dataRef.current.playlists.find((item) => item.id === playlistId);
+        const removing = playlist?.songs.some((song) => song.id === songId) ?? false;
+        update((library) => removeSongFromPlaylist(library, playlistId, songId));
+        if (removing) provideActionFeedback('removed');
+      },
     }),
     [create, data, error, status, update],
   );

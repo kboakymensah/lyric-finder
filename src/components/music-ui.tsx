@@ -14,8 +14,8 @@ export const musicColors = {
 } as const;
 
 export const musicSpacing = { screen: 20, section: 28, item: 12 } as const;
-export const screenContentBottomInset = 172;
-export const bottomNavigationMinimumHeight = 68;
+export const screenContentBottomInset = 184;
+export const bottomNavigationMinimumHeight = 84;
 
 type ArtworkTileProps = {
   artworkUrl: string | null;

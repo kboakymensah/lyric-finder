@@ -52,6 +52,7 @@ export function PreviewPlayerSurface() {
         onPrevious={player.previous}
         onSeekBack={() => player.seekBy(-10)}
         onSeekForward={() => player.seekBy(10)}
+        onSeekTo={player.seekTo}
         onToggle={player.toggle}
         onChangePlaybackMode={player.cyclePlaybackMode}
         playbackMode={player.playbackMode}

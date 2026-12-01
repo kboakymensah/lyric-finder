@@ -2,14 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', () => ({ Vibration: { vibrate: vi.fn() } }));
 
-import { provideActionFeedback } from './action-feedback';
+import { feedbackPatternFor, provideActionFeedback } from './action-feedback';
 
 describe('provideActionFeedback', () => {
-  it('requests a short device vibration after a saved-library action', () => {
+  it('uses a cheerful double-pulse after a saved-library action', () => {
     const vibrate = vi.fn();
 
-    provideActionFeedback(vibrate);
+    provideActionFeedback('saved', vibrate);
 
-    expect(vibrate).toHaveBeenCalledWith(25);
+    expect(vibrate).toHaveBeenCalledWith([0, 18, 55, 32]);
+  });
+
+  it('uses a brief click-like feedback pattern after an item is removed', () => {
+    expect(feedbackPatternFor('removed')).toBe(8);
   });
 });

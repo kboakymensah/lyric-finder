@@ -9,9 +9,10 @@ import { enrichMissingCatalog } from '../lib/itunes-catalog';
 import { listeningUrl } from '../lib/listening-platforms';
 import { addRecentSearch, parseRecentSearches, removeRecentSearch } from '../lib/recent-searches';
 import { lyricHookPrompts, lyricInputLimit, searchScreenCopy } from '../lib/search-screen';
-import { addSearchMemory, parseSearchMemories, type SearchMemory } from '../lib/search-memories';
+import { addSearchMemory, parseSearchMemories, removeSearchMemory, type SearchMemory } from '../lib/search-memories';
 import { screenContentBottomInset } from '../components/music-ui';
 import { SongResults } from '../components/song-results';
+import { DisclosureSection } from '../components/disclosure-section';
 import { useLibrary } from '../contexts/library-context';
 import { usePreviewPlayer } from '../contexts/preview-player-context';
 import { useSongDetails } from '../contexts/song-details-context';
@@ -49,10 +50,14 @@ export default function Home() {
     const next = removeRecentSearch(recentSearches, query);
     setRecentSearches(next);
     void AsyncStorage.setItem('@lyric-finder/recent-searches-v1', JSON.stringify(next));
+    const nextMemories = removeSearchMemory(searchMemories, query);
+    setSearchMemories(nextMemories);
+    void AsyncStorage.setItem(SEARCH_MEMORY_STORAGE_KEY, JSON.stringify(nextMemories));
   }
 
-  function saveSearchMemory(query: string, place: string) {
-    const next = addSearchMemory(searchMemories, query, place);
+  function saveSearchMemory(query: string, place: string, song?: SongResult) {
+    const metadata = song ? { song: { id: song.id, title: song.title, artist: song.artist, artworkUrl: song.artworkUrl } } : undefined;
+    const next = addSearchMemory(searchMemories, query, place, metadata);
     if (next === searchMemories) return;
     setSearchMemories(next);
     void AsyncStorage.setItem(SEARCH_MEMORY_STORAGE_KEY, JSON.stringify(next));
@@ -94,7 +99,7 @@ export default function Home() {
       setSongs(results);
       setHasSearched(true);
       saveRecentSearch(query);
-      saveSearchMemory(query, place);
+      saveSearchMemory(query, place, results[0]);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Search is temporarily unavailable.');
     } finally {
@@ -116,6 +121,7 @@ export default function Home() {
 
         <Text style={s.inputLabel}>{searchScreenCopy.inputLabel}</Text>
         <TextInput
+          allowFontScaling
           accessibilityLabel={searchScreenCopy.inputLabel}
           multiline
           blurOnSubmit
@@ -128,34 +134,9 @@ export default function Home() {
           value={lyrics}
         />
         <View style={s.inputMeta}><Text style={s.helper}>{searchScreenCopy.helper}</Text><Text style={s.helper}>{lyrics.length}/{lyricInputLimit}</Text></View>
-        <View style={s.hookSection}>
-          <Text style={s.hookLabel}>Popular-style lyric hooks</Text>
-          <Text style={s.hookHelper}>Try a repeated sound or memory fragment, then make it your own.</Text>
-          <View style={s.hookList}>
-            {lyricHookPrompts.map((prompt) => <Pressable accessibilityRole="button" accessibilityLabel={`Use lyric starter ${prompt}`} key={prompt} onPress={() => setLyrics(prompt)} style={s.hookChip}>
-              <Text style={s.hookChipText}>{prompt}</Text>
-            </Pressable>)}
-          </View>
-        </View>
-        <View style={s.memorySection}>
-          <Text style={s.memoryLabel}>Where did this song find you? <Text style={s.optional}>(optional)</Text></Text>
-          <Text style={s.memoryHelper}>Save a place or moment with this lyric search, then open it in Maps from Recent searches.</Text>
-          <TextInput accessibilityLabel="Memory place or moment" onChangeText={setMemoryPlace} placeholder="e.g. Walking in the park" placeholderTextColor="#AAA69C" style={s.memoryInput} value={memoryPlace} />
-        </View>
         <Pressable accessibilityRole="button" disabled={loading} onPress={() => { void search(); }} style={[s.button, loading && s.buttonDisabled]}>
           {loading ? <ActivityIndicator color="#0B0B0A" /> : <Text style={s.buttonText}>✦  {searchScreenCopy.submit}</Text>}
         </Pressable>
-        {recentSearches.length > 0 && <View style={s.recentSection}>
-          <View style={s.recentHeader}><Text style={s.recentTitle}>Recent searches</Text><Text style={s.recentCount}>{recentSearches.length}</Text></View>
-          {recentSearches.map((query) => {
-            const memory = searchMemories.find((item) => item.query.toLocaleLowerCase() === query.toLocaleLowerCase());
-            return <View key={query} style={s.recentRow}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Search again for ${query}`} onPress={() => { setLyrics(query); setMemoryPlace(memory?.place ?? ''); void search(query, memory?.place ?? ''); }} style={s.recentSearch}><Text style={s.searchGlyph}>⌕</Text><View style={s.recentCopy}><Text numberOfLines={1} style={s.recentText}>{query}</Text>{memory && <Text numberOfLines={1} style={s.memoryText}>⌖ {memory.place}</Text>}</View></Pressable>
-            {memory && <Pressable accessibilityRole="button" accessibilityLabel={`View ${memory.place} in Maps`} onPress={() => { void openExternal(`https://maps.apple.com/?q=${encodeURIComponent(memory.place)}`, 'Maps could not be opened for this memory.'); }}><Text style={s.mapLink}>Map</Text></Pressable>}
-            <Pressable accessibilityRole="button" accessibilityLabel={`Remove recent search ${query}`} onPress={() => deleteRecentSearch(query)}><Text style={s.removeRecent}>×</Text></Pressable>
-          </View>;
-          })}
-        </View>}
         {message && <Text style={s.error}>{message}</Text>}
         {libraryError && <Text style={s.error}>{libraryError}</Text>}
         <SongResults
@@ -180,6 +161,28 @@ export default function Home() {
           onOpenDetails={(song) => { openSong(song); router.push('/song' as Href); }}
           onOpenArtist={(artist) => openExternal(`https://music.apple.com/us/search?term=${encodeURIComponent(artist)}`, 'That artist page could not be opened.')}
         />
+        <DisclosureSection title="Lyric starters" summary="Optional ideas if you are not sure what to search for">
+          <Text allowFontScaling style={s.hookHelper}>Try a repeated sound or a fragment you remember.</Text>
+          <View style={s.hookList}>
+            {lyricHookPrompts.map((prompt) => <Pressable accessibilityRole="button" accessibilityLabel={`Use lyric starter ${prompt}`} key={prompt} onPress={() => setLyrics(prompt)} style={s.hookChip}>
+              <Text allowFontScaling style={s.hookChipText}>{prompt}</Text>
+            </Pressable>)}
+          </View>
+        </DisclosureSection>
+        <DisclosureSection title="Add a place memory (optional)" summary={memoryPlace || 'Save where or when you remember this song'}>
+          <Text allowFontScaling style={s.memoryHelper}>Save a place or moment with this lyric search, then open it in Maps from Recent searches.</Text>
+          <TextInput accessibilityLabel="Memory place or moment" allowFontScaling onChangeText={setMemoryPlace} placeholder="e.g. Walking in the park" placeholderTextColor="#AAA69C" style={s.memoryInput} value={memoryPlace} />
+        </DisclosureSection>
+        {recentSearches.length > 0 && <DisclosureSection title={`Recent searches (${recentSearches.length})`} summary="Reuse a lyric search or open its saved place in Maps">
+          {recentSearches.map((query) => {
+            const memory = searchMemories.find((item) => item.query.toLocaleLowerCase() === query.toLocaleLowerCase());
+            return <View key={query} style={s.recentRow}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Search again for ${query}`} onPress={() => { setLyrics(query); setMemoryPlace(memory?.place ?? ''); void search(query, memory?.place ?? ''); }} style={s.recentSearch}><Text style={s.searchGlyph}>⌕</Text><View style={s.recentCopy}><Text numberOfLines={1} style={s.recentText}>{query}</Text>{memory && <Text numberOfLines={1} style={s.memoryText}>⌖ {memory.place}{memory.song ? ` · ${memory.song.title}` : ''}</Text>}</View></Pressable>
+              {memory && <Pressable accessibilityRole="button" accessibilityLabel={`View ${memory.place} in Maps`} onPress={() => { const mapQuery = memory.coordinates ? `ll=${memory.coordinates.latitude},${memory.coordinates.longitude}&q=${encodeURIComponent(memory.place)}` : `q=${encodeURIComponent(memory.place)}`; void openExternal(`https://maps.apple.com/?${mapQuery}`, 'Maps could not be opened for this memory.'); }} style={s.mapButton}><Text style={s.mapLink}>Map</Text></Pressable>}
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove recent search ${query}`} onPress={() => deleteRecentSearch(query)} style={s.removeButton}><Text style={s.removeRecent}>×</Text></Pressable>
+            </View>;
+          })}
+        </DisclosureSection>}
       </ScrollView>
     </SafeAreaView>
   );
@@ -210,31 +213,24 @@ const s = StyleSheet.create({
   },
   inputMeta: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 },
   helper: { color: '#AAA69C', fontSize: 12 },
-  hookSection: { backgroundColor: '#12120F', borderColor: '#302D24', borderRadius: 14, borderWidth: 1, gap: 6, padding: 12 },
-  hookLabel: { color: '#FFF7DF', fontSize: 14, fontWeight: '800' },
-  hookHelper: { color: '#AAA69C', fontSize: 12, lineHeight: 17 },
+  hookHelper: { color: '#AAA69C', fontSize: 14, lineHeight: 20 },
   hookList: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  hookChip: { backgroundColor: '#242116', borderColor: '#524523', borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
-  hookChipText: { color: '#F7C948', fontSize: 12, fontWeight: '800' },
-  memorySection: { backgroundColor: '#12120F', borderColor: '#302D24', borderRadius: 14, borderWidth: 1, gap: 7, padding: 12 },
-  memoryLabel: { color: '#FFF7DF', fontSize: 14, fontWeight: '800' },
-  optional: { color: '#AAA69C', fontWeight: '500' },
-  memoryHelper: { color: '#AAA69C', fontSize: 12, lineHeight: 17 },
-  memoryInput: { backgroundColor: '#0B0B0A', borderColor: '#3B372C', borderRadius: 10, borderWidth: 1, color: '#FFF7DF', fontSize: 14, paddingHorizontal: 11, paddingVertical: 10 },
+  hookChip: { alignItems: 'center', backgroundColor: '#242116', borderColor: '#524523', borderRadius: 999, borderWidth: 1, justifyContent: 'center', minHeight: 44, paddingHorizontal: 12 },
+  hookChipText: { color: '#F7C948', fontSize: 14, fontWeight: '800' },
+  memoryHelper: { color: '#AAA69C', fontSize: 14, lineHeight: 20 },
+  memoryInput: { backgroundColor: '#0B0B0A', borderColor: '#3B372C', borderRadius: 10, borderWidth: 1, color: '#FFF7DF', fontSize: 17, minHeight: 48, paddingHorizontal: 11, paddingVertical: 10 },
   button: { alignItems: 'center', backgroundColor: '#F7C948', borderRadius: 999, justifyContent: 'center', minHeight: 55 },
   buttonDisabled: { opacity: 0.65 },
   buttonText: { color: '#0B0B0A', fontWeight: '800', fontSize: 17 },
   error: { color: '#FFAAA8' },
-  recentSection: { backgroundColor: '#181714', borderColor: '#3B372C', borderRadius: 18, borderWidth: 1, gap: 8, marginTop: 12, padding: 14 },
-  recentHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  recentTitle: { color: '#FFF7DF', fontSize: 20, fontWeight: '900' },
-  recentCount: { backgroundColor: '#302B1B', borderRadius: 16, color: '#F7C948', fontSize: 12, fontWeight: '900', minWidth: 28, padding: 6, textAlign: 'center' },
-  recentRow: { alignItems: 'center', borderTopColor: '#3B372C', borderTopWidth: 1, flexDirection: 'row', gap: 10, paddingTop: 9 },
-  recentSearch: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 10 },
+  recentRow: { alignItems: 'center', borderTopColor: '#3B372C', borderTopWidth: 1, flexDirection: 'row', gap: 8, paddingVertical: 6 },
+  recentSearch: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 10, minHeight: 44 },
   recentCopy: { flex: 1, gap: 2 },
   searchGlyph: { color: '#AAA69C', fontSize: 18 },
   recentText: { color: '#FFF7DF' },
   memoryText: { color: '#AAA69C', fontSize: 12 },
-  mapLink: { color: '#F7C948', fontSize: 12, fontWeight: '900', padding: 5 },
-  removeRecent: { color: '#FFAAA8', fontSize: 23, fontWeight: '700', lineHeight: 23, paddingHorizontal: 5 },
+  mapButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+  mapLink: { color: '#F7C948', fontSize: 14, fontWeight: '900' },
+  removeButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+  removeRecent: { color: '#FFAAA8', fontSize: 25, fontWeight: '700', lineHeight: 28 },
 });

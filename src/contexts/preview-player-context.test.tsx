@@ -58,6 +58,16 @@ describe('PreviewPlayerProvider', () => {
     expect(nativePlaylist.sources).toEqual([song.previewUrl]);
   });
 
+  it('seeks to a selected timestamp and clamps to the preview duration', async () => {
+    nativeStatus.currentTime = 8;
+    nativeStatus.duration = 30;
+    const rendered = renderPlayer();
+
+    await act(async () => { await rendered.player().seekTo(40); });
+
+    expect(nativePlaylist.seekTo).toHaveBeenCalledWith(30);
+  });
+
   it('refreshes an active library queue without losing the current song', () => {
     nativeStatus.currentIndex = 1;
     nativeStatus.currentTime = 12;

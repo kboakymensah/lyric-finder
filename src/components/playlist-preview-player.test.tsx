@@ -2,6 +2,7 @@ import { act, create } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('expo-image', () => ({ Image: 'Image' }));
+vi.mock('@expo/ui/community/slider', () => ({ Slider: 'Slider' }));
 vi.mock('react-native', () => ({
   Modal: 'Modal',
   Pressable: 'Pressable',
@@ -101,6 +102,33 @@ describe('PlaylistPreviewPlayer', () => {
     expect(text).toContain('▶');
     expect(text).toContain('⏪');
     expect(text).toContain('⏩');
+  });
+
+  it('exposes an accessible preview slider that seeks to the selected time', () => {
+    const onSeekTo = vi.fn();
+    let player: ReturnType<typeof create>;
+    act(() => {
+      player = create(
+        <PlaylistPreviewPlayer
+          canNext={false}
+          canPrevious={false}
+          currentIndex={0}
+          currentSeconds={10}
+          currentSong={song}
+          durationSeconds={30}
+          isPlaying={false}
+          message={null}
+          onSeekTo={onSeekTo}
+          queueLength={1}
+          {...callbacks}
+        />,
+      );
+    });
+
+    const slider = player!.root.findByProps({ accessibilityLabel: 'Preview position' });
+    expect(slider.props).toMatchObject({ value: 10, minimumValue: 0, maximumValue: 30 });
+    act(() => slider.props.onValueChange(22));
+    expect(onSeekTo).toHaveBeenCalledWith(22);
   });
 
   it('shows and toggles the filled favorite star in Now Playing', () => {

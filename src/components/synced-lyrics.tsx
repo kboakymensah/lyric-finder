@@ -9,11 +9,11 @@ export function SyncedLyrics({ lines, plainLyrics = null, currentSeconds, isLoad
   const scrollRef = useRef<ScrollViewInstance>(null);
   const activeIndex = canHighlight ? activeLyricIndex(lines, currentSeconds) : null;
   useEffect(() => { if (canHighlight && activeIndex !== null) scrollRef.current?.scrollTo({ y: Math.max(0, (activeIndex * 34) - 68), animated: true }); }, [activeIndex, canHighlight]);
-  if (isLoading) return <Text style={styles.muted}>Loading timed lyrics…</Text>;
-  if (!lines.length && plainLyrics) return <Text style={styles.plainLyrics}>{plainLyrics}</Text>;
-  if (message) return <Text style={styles.message}>{message}</Text>;
-  const lyricLines = lines.map((line, index) => <View key={`${line.timeSeconds}-${index}`}><Text style={[styles.line, index === activeIndex && styles.active]}>{line.text}</Text></View>);
-  const explanation = !canHighlight && <Text style={styles.explanation}>Lyrics are shown for reference; this preview excerpt cannot be line-synced.</Text>;
+  if (isLoading) return <Text allowFontScaling accessibilityLiveRegion="polite" style={styles.muted}>Loading timed lyrics…</Text>;
+  if (!lines.length && plainLyrics) return <Text accessibilityRole="text" allowFontScaling style={styles.plainLyrics}>{plainLyrics}</Text>;
+  if (message) return <Text allowFontScaling accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>;
+  const lyricLines = lines.map((line, index) => <View key={`${line.timeSeconds}-${index}`}><Text accessibilityRole="text" allowFontScaling style={[styles.line, index === activeIndex && styles.active]}>{line.text}</Text></View>);
+  const explanation = !canHighlight && <Text allowFontScaling style={styles.explanation}>Lyrics are shown for reference; this preview excerpt cannot be line-synced.</Text>;
   return expanded ? <View>{explanation}{lyricLines}</View> : <ScrollView ref={scrollRef} style={styles.panel}>{explanation}{lyricLines}</ScrollView>;
 }
 
