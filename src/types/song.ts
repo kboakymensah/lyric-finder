@@ -5,6 +5,7 @@ export type SongResult = {
   artworkUrl: string | null;
   lyricsUrl: string | null;
   lyricSnippet: string | null;
+  plainLyrics?: string | null;
   previewUrl: string | null;
   listenUrl: string;
   matchScore: number;

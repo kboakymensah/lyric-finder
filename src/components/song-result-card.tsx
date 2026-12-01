@@ -43,6 +43,7 @@ export function SongResultCard({
 }: SongResultCardProps) {
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
   const [showListeningPicker, setShowListeningPicker] = useState(false);
+  const [showFullLyrics, setShowFullLyrics] = useState(false);
   const [playlistAdded, setPlaylistAdded] = useState(false);
   const playlistHighlight = useRef(new Animated.Value(0)).current;
   const previewLabel = `${isPlaying ? 'Pause' : 'Play 30-second preview of'} ${song.title}`;
@@ -91,6 +92,12 @@ export function SongResultCard({
         </View>
         <Text style={styles.artist}>{song.artist}</Text>
         {song.lyricSnippet && <Text style={styles.snippet}>“{song.lyricSnippet}”</Text>}
+        {song.plainLyrics && <>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${showFullLyrics ? 'Hide' : 'Read'} full lyrics for ${song.title}`} accessibilityState={{ expanded: showFullLyrics }} onPress={() => setShowFullLyrics((open) => !open)} style={styles.fullLyricsToggle}>
+            <Text style={styles.detailsActionText}>{showFullLyrics ? 'Hide full lyrics  ↑' : 'Read full lyrics  ↓'}</Text>
+          </Pressable>
+          {showFullLyrics && <Text accessibilityRole="text" allowFontScaling style={styles.fullLyrics}>{song.plainLyrics}</Text>}
+        </>}
         <Pressable accessibilityRole="button" accessibilityLabel={`Open details for ${song.title}`} onPress={() => onOpenDetails(song)} style={styles.detailsAction}><Text style={styles.detailsActionText}>{detailActionLabel}  ›</Text></Pressable>
 
         <View style={styles.actions}>
@@ -236,6 +243,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
   },
+  fullLyricsToggle: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingVertical: 6 },
+  fullLyrics: { color: '#E5DECC', fontSize: 16, lineHeight: 25, marginTop: 4 },
   detailsAction: { alignSelf: 'flex-start', marginTop: 5, paddingVertical: 4 },
   detailsActionText: { color: '#F7C948', fontSize: 13, fontWeight: '800' },
   actions: {

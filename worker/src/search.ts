@@ -13,6 +13,17 @@ type DeezerTrack = {
 };
 type GeniusSong = { id: number; title: string; primary_artist: { name: string }; song_art_image_url?: string; url?: string };
 type SearchOptions = { geniusAccessToken?: string };
+type SearchCandidate = {
+  id: string;
+  title: string;
+  artist: string;
+  artworkUrl: string | null;
+  lyricsUrl: string | null;
+  previewUrl: string | null;
+  listenUrl: string | null;
+  plainLyrics: string | null;
+  position: number;
+};
 
 export function normalizeLyricQuery(query: string): string[] {
   const trimmed = query.trim();
@@ -135,47 +146,106 @@ async function searchGenius(query: string, fetcher: Fetcher, accessToken?: strin
     const payload = await response.json() as { response?: { hits?: Array<{ result?: GeniusSong }> } };
     return (payload.response?.hits ?? []).map((hit) => hit.result).filter((song): song is GeniusSong =>
       Boolean(song && song.id != null && typeof song.title === 'string' && typeof song.primary_artist?.name === 'string'),
-    ).slice(0, 5);
+    ).slice(0, 20);
   } catch {
     return [];
   }
 }
 
-export async function searchSongs(query: string, fetcher: Fetcher = fetch, options: SearchOptions = {}) {
-  const geniusMatches = await searchGenius(query, fetcher, options.geniusAccessToken);
-  if (geniusMatches.length) return Promise.all(geniusMatches.map(async (match) => {
-    const catalog = await enrichWithCatalog(match.title, match.primary_artist.name, fetcher);
-    return {
-      id: String(match.id), title: match.title, artist: match.primary_artist.name,
-      artworkUrl: match.song_art_image_url ?? catalog?.artworkUrl100 ?? null,
-      lyricsUrl: match.url ?? null, lyricSnippet: null, previewUrl: catalog?.previewUrl ?? null,
-      listenUrl: catalog?.trackViewUrl ?? match.url ?? `https://www.google.com/search?q=${encodeURIComponent(`${match.title} ${match.primary_artist.name} song`)}`,
-      matchScore: 100,
-    };
-  }));
-
-  const candidates = new Map<string, { match: LrcTrack; position: number }>();
-  let position = 0;
+async function searchLrclib(query: string, fetcher: Fetcher): Promise<{ matches: LrcTrack[]; succeeded: boolean }> {
+  const candidates = new Map<string, LrcTrack>();
+  let succeeded = false;
   for (const variant of normalizeLyricQuery(query)) {
     const lrcUrl = new URL('https://lrclib.net/api/search');
     lrcUrl.searchParams.set('q', variant);
-    const lrcResponse = await fetcher(lrcUrl, { headers: { 'Lrclib-Client': 'LyricFinder/1.0' } });
-    if (!lrcResponse.ok) throw new Error('Lyrics search is temporarily unavailable.');
-    const matches = await lrcResponse.json() as LrcTrack[];
-    for (const match of Array.isArray(matches) ? matches : []) {
-      if (!match || match.id == null || typeof match.trackName !== 'string' || typeof match.artistName !== 'string') continue;
-      const key = `${match.trackName.trim().replace(/\s+/g, ' ').toLocaleLowerCase()}\u0000${match.artistName.trim().replace(/\s+/g, ' ').toLocaleLowerCase()}`;
-      if (!candidates.has(key)) candidates.set(key, { match, position });
-      position += 1;
+    try {
+      const response = await fetcher(lrcUrl, { headers: { 'Lrclib-Client': 'LyricFinder/1.0' } });
+      if (!response.ok) continue;
+      succeeded = true;
+      const matches = await response.json() as LrcTrack[];
+      for (const match of Array.isArray(matches) ? matches : []) {
+        if (!match || match.id == null || typeof match.trackName !== 'string' || typeof match.artistName !== 'string') continue;
+        const key = `${normalizeCatalogTitle(match.trackName)}\u0000${normalizeCatalogText(match.artistName)}`;
+        if (!candidates.has(key)) candidates.set(key, match);
+      }
+    } catch {
+      // A failed query variant should not discard matches from another provider or variant.
     }
   }
+  return { matches: [...candidates.values()], succeeded };
+}
 
-  const matches = [...candidates.values()]
-    .sort((left, right) => scoreLyricMatch(query, right.match.plainLyrics) - scoreLyricMatch(query, left.match.plainLyrics) || left.position - right.position)
-    .slice(0, 5);
+async function fetchPlainLyrics(trackName: string, artistName: string, fetcher: Fetcher): Promise<string | null> {
+  const url = new URL('https://lrclib.net/api/get');
+  url.searchParams.set('track_name', trackName);
+  url.searchParams.set('artist_name', artistName);
+  try {
+    const response = await fetcher(url, { headers: { 'Lrclib-Client': 'LyricFinder/1.0' } });
+    if (!response.ok) return null;
+    const lyrics = (await response.json() as { plainLyrics?: unknown }).plainLyrics;
+    return typeof lyrics === 'string' && lyrics.trim() ? lyrics.trim() : null;
+  } catch {
+    return null;
+  }
+}
 
-  return Promise.all(matches.map(async ({ match }) => {
-    const catalog = await enrichWithCatalog(match.trackName, match.artistName, fetcher);
-    return { id: String(match.id), title: match.trackName, artist: match.artistName, artworkUrl: catalog?.artworkUrl100 ?? null, lyricsUrl: null, lyricSnippet: snippet(match.plainLyrics), previewUrl: catalog?.previewUrl ?? null, listenUrl: catalog?.trackViewUrl ?? `https://www.google.com/search?q=${encodeURIComponent(`${match.trackName} ${match.artistName} song`)}`, matchScore: scoreLyricMatch(query, match.plainLyrics) };
+export async function searchSongs(query: string, fetcher: Fetcher = fetch, options: SearchOptions = {}) {
+  const [geniusMatches, lrclibResult] = await Promise.all([
+    searchGenius(query, fetcher, options.geniusAccessToken),
+    searchLrclib(query, fetcher),
+  ]);
+  if (!lrclibResult.succeeded && !geniusMatches.length) {
+    throw new Error('Lyrics search is temporarily unavailable.');
+  }
+  const candidates = new Map<string, SearchCandidate>();
+  let position = 0;
+
+  for (const match of geniusMatches) {
+    const key = `${normalizeCatalogTitle(match.title)}\u0000${normalizeCatalogText(match.primary_artist.name)}`;
+    candidates.set(key, {
+      id: String(match.id), title: match.title, artist: match.primary_artist.name,
+      artworkUrl: match.song_art_image_url ?? null, lyricsUrl: match.url ?? null,
+      previewUrl: null, listenUrl: null, plainLyrics: null, position: position++,
+    });
+  }
+
+  for (const match of lrclibResult.matches) {
+    const key = `${normalizeCatalogTitle(match.trackName)}\u0000${normalizeCatalogText(match.artistName)}`;
+    const existing = candidates.get(key);
+    if (existing) {
+      existing.plainLyrics ??= match.plainLyrics?.trim() || null;
+      continue;
+    }
+    candidates.set(key, {
+      id: String(match.id), title: match.trackName, artist: match.artistName,
+      artworkUrl: null, lyricsUrl: null, previewUrl: null, listenUrl: null,
+      plainLyrics: match.plainLyrics?.trim() || null, position: position++,
+    });
+  }
+
+  const merged = [...candidates.values()];
+  await Promise.all(merged.map(async (candidate) => {
+    if (!candidate.plainLyrics) {
+      candidate.plainLyrics = await fetchPlainLyrics(candidate.title, candidate.artist, fetcher);
+    }
+  }));
+
+  const ranked = merged.sort((left, right) =>
+    scoreLyricMatch(query, right.plainLyrics) - scoreLyricMatch(query, left.plainLyrics) || left.position - right.position,
+  ).slice(0, 20);
+
+  return Promise.all(ranked.map(async (candidate) => {
+    const catalog = await enrichWithCatalog(candidate.title, candidate.artist, fetcher);
+    const listenUrl = candidate.listenUrl ?? catalog?.trackViewUrl ?? candidate.lyricsUrl ??
+      `https://www.google.com/search?q=${encodeURIComponent(`${candidate.title} ${candidate.artist} song`)}`;
+    return {
+      id: candidate.id, title: candidate.title, artist: candidate.artist,
+      artworkUrl: candidate.artworkUrl ?? catalog?.artworkUrl100 ?? null,
+      lyricsUrl: candidate.lyricsUrl,
+      lyricSnippet: snippet(candidate.plainLyrics), plainLyrics: candidate.plainLyrics,
+      previewUrl: catalog?.previewUrl ?? candidate.previewUrl,
+      listenUrl,
+      matchScore: scoreLyricMatch(query, candidate.plainLyrics),
+    };
   }));
 }

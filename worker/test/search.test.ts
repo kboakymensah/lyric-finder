@@ -27,6 +27,100 @@ describe('lyric query helpers', () => {
 });
 
 describe('searchSongs', () => {
+  it('returns more than five distinct LRCLIB lyric matches', async () => {
+    const lyricMatches = Array.from({ length: 7 }, (_, index) => ({
+      id: index + 1,
+      trackName: `Song ${index + 1}`,
+      artistName: `Artist ${index + 1}`,
+      plainLyrics: 'remembered words from the chorus',
+    }));
+    const fetcher: Fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname === 'lrclib.net' && url.pathname === '/api/search') return new Response(JSON.stringify(lyricMatches));
+      if (url.hostname === 'itunes.apple.com') return new Response(JSON.stringify({ results: [] }));
+      if (url.hostname === 'api.deezer.com') return new Response(JSON.stringify({ data: [] }));
+      throw new Error(`Unexpected request to ${url.hostname}${url.pathname}`);
+    });
+
+    const results = await searchSongs('remembered words from the chorus', fetcher);
+
+    expect(results).toHaveLength(7);
+    expect(results[0]).toMatchObject({ title: 'Song 1', matchScore: 100 });
+  });
+
+  it('combines Genius and LRCLIB matches and attaches available lyrics to the result', async () => {
+    const fetcher: Fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname === 'api.genius.com') return new Response(JSON.stringify({ response: { hits: [{ result: {
+        id: 987, title: 'Hello', primary_artist: { name: 'Adele' }, url: 'https://genius.com/Adele-hello-lyrics',
+      } }] } }));
+      if (url.hostname === 'lrclib.net' && url.pathname === '/api/get') return new Response(JSON.stringify({
+        id: 3, trackName: 'Hello', artistName: 'Adele', plainLyrics: 'Hello from the other side',
+      }));
+      if (url.hostname === 'lrclib.net' && url.pathname === '/api/search') return new Response(JSON.stringify([
+        { id: 3, trackName: 'Hello', artistName: 'Adele', plainLyrics: 'Hello from the other side' },
+        { id: 4, trackName: 'Hello Again', artistName: 'Other Artist', plainLyrics: 'Hello from the other side again' },
+      ]));
+      if (url.hostname === 'itunes.apple.com') return new Response(JSON.stringify({ results: [] }));
+      if (url.hostname === 'api.deezer.com') return new Response(JSON.stringify({ data: [] }));
+      throw new Error(`Unexpected request to ${url.hostname}${url.pathname}`);
+    });
+
+    const results = await searchSongs('hello from the other side', fetcher, { geniusAccessToken: 'test-token' });
+
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({
+      title: 'Hello', artist: 'Adele', lyricsUrl: 'https://genius.com/Adele-hello-lyrics',
+      lyricSnippet: 'Hello from the other side', plainLyrics: 'Hello from the other side', matchScore: 100,
+    });
+  });
+
+  it('loads full lyric text for an LRCLIB catalog match that only had timed metadata', async () => {
+    const fetcher: Fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname === 'lrclib.net' && url.pathname === '/api/search') return new Response(JSON.stringify([
+        { id: 9, trackName: 'Yellow', artistName: 'Coldplay', plainLyrics: null },
+      ]));
+      if (url.hostname === 'lrclib.net' && url.pathname === '/api/get') return new Response(JSON.stringify({
+        plainLyrics: 'Look at the stars, look how they shine for you',
+      }));
+      if (url.hostname === 'itunes.apple.com') return new Response(JSON.stringify({ results: [] }));
+      if (url.hostname === 'api.deezer.com') return new Response(JSON.stringify({ data: [] }));
+      throw new Error(`Unexpected request to ${url.hostname}${url.pathname}`);
+    });
+
+    const results = await searchSongs('look at the stars', fetcher);
+
+    expect(results[0]).toMatchObject({
+      title: 'Yellow', plainLyrics: 'Look at the stars, look how they shine for you',
+      lyricSnippet: 'Look at the stars, look how they shine for you',
+    });
+  });
+
+  it('keeps LRCLIB matches when the Genius request fails', async () => {
+    const fetcher: Fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname === 'api.genius.com') return new Response('{}', { status: 503 });
+      if (url.hostname === 'lrclib.net') return new Response(JSON.stringify([
+        { id: 5, trackName: 'Found Song', artistName: 'Found Artist', plainLyrics: 'words I remember' },
+      ]));
+      if (url.hostname === 'itunes.apple.com') return new Response(JSON.stringify({ results: [] }));
+      if (url.hostname === 'api.deezer.com') return new Response(JSON.stringify({ data: [] }));
+      throw new Error(`Unexpected request to ${url.hostname}${url.pathname}`);
+    });
+
+    await expect(searchSongs('words I remember', fetcher, { geniusAccessToken: 'test-token' })).resolves.toEqual([
+      expect.objectContaining({ title: 'Found Song', artist: 'Found Artist', matchScore: 100 }),
+    ]);
+  });
+
+  it('surfaces a temporary-unavailable error when no lyric provider responds', async () => {
+    const fetcher: Fetcher = vi.fn(async () => new Response('{}', { status: 503 }));
+
+    await expect(searchSongs('words I remember', fetcher, { geniusAccessToken: 'test-token' }))
+      .rejects.toThrow('Lyrics search is temporarily unavailable.');
+  });
+
   it('uses a Genius lyric hit and enriches it with an iTunes preview', async () => {
     const fetcher: Fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
@@ -37,6 +131,9 @@ describe('searchSongs', () => {
         song_art_image_url: 'https://genius.example/hello.jpg',
         url: 'https://genius.com/Adele-hello-lyrics',
       } }] } }));
+      if (url.hostname === 'lrclib.net' && url.pathname === '/api/get') return new Response(JSON.stringify({
+        plainLyrics: 'Hello from the other side',
+      }));
       if (url.hostname === 'itunes.apple.com') return new Response(JSON.stringify({ results: [{
         trackId: 2, trackName: 'Hello', artistName: 'Adele', artworkUrl100: 'https://itunes.example/cover.jpg', previewUrl: 'https://itunes.example/preview', trackViewUrl: 'https://music.apple.com/example',
       }] }));
