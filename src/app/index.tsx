@@ -18,7 +18,6 @@ import { useLibrary } from '../contexts/library-context';
 import { usePreviewPlayer } from '../contexts/preview-player-context';
 import { useSongDetails } from '../contexts/song-details-context';
 import type { SongResult } from '../types/song';
-import { useBottomNavigationScroll } from '../hooks/use-bottom-navigation-scroll';
 
 const SEARCH_MEMORY_STORAGE_KEY = '@lyric-finder/search-memories-v1';
 const SEARCH_HISTORY_STORAGE_KEY = '@lyric-finder/search-history-v1';
@@ -33,7 +32,6 @@ export default function Home() {
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const previewPlayer = usePreviewPlayer();
-  const onScroll = useBottomNavigationScroll();
   const { openSong } = useSongDetails();
   const { addToPlaylist, data: library, error: libraryError, isFavorite, isLiked, toggleFavorite, toggleSong } = useLibrary();
 
@@ -116,7 +114,7 @@ export default function Home() {
 
   return (
     <SafeAreaView style={s.screen}>
-      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={16}>
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <View style={s.hero}>
           <View style={s.brandRow}>
             <View style={s.brandMark}><Text style={s.motif}>♫</Text><Text style={s.kicker}>LYRIC FINDER</Text></View>

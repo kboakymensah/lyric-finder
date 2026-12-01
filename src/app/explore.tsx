@@ -9,7 +9,6 @@ import { useSongDetails } from '../contexts/song-details-context';
 import { screenContentBottomInset } from '../components/music-ui';
 import type { Playlist } from '../lib/library';
 import type { SavedSong } from '../types/song';
-import { useBottomNavigationScroll } from '../hooks/use-bottom-navigation-scroll';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { filterSearchHistory, groupHistoryByMonth, historyFacets, parseSearchHistory, sortSearchHistory, type SearchHistoryCategory, type SearchHistorySortBy, type SearchHistoryEntry } from '../lib/search-history';
 
@@ -52,7 +51,6 @@ export function LibraryScreen({ initialView = 'home' }: { initialView?: LibraryV
   const { addToPlaylist, create, data, error, isFavorite, removeFromPlaylist, removePlaylist, renamePlaylist, status, toggleFavorite } = useLibrary();
   const player = usePreviewPlayer();
   const { openSong } = useSongDetails();
-  const onScroll = useBottomNavigationScroll();
   const favorites = data.likedSongs.filter((song) => data.favoriteSongIds.includes(song.id));
   const playlist = data.playlists.find((item) => item.id === selectedPlaylistId) ?? null;
 
@@ -78,7 +76,7 @@ export function LibraryScreen({ initialView = 'home' }: { initialView?: LibraryV
   const kicker = view === 'liked' ? 'YOUR SAVED FINDS' : view === 'favorites' ? 'SONGS YOU LOVE' : view === 'playlists' ? 'MADE FOR YOUR FINDS' : view === 'playlist' ? 'YOUR PLAYLIST' : view === 'history' ? 'EVERY SONG YOU FOUND' : 'YOUR COLLECTION';
   const visibleHistory = groupHistoryByMonth(sortSearchHistory(filterSearchHistory(searchHistory, historyCategory, historyFacet), historySort, historyAscending ? 'ascending' : 'descending'));
 
-  return <SafeAreaView style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={16}>
+  return <SafeAreaView style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <View style={styles.topRow}>{view === 'home' ? <Link href="/" style={styles.backLink}>← Search</Link> : <Pressable accessibilityRole="button" accessibilityLabel="Back to My Library" onPress={backToLibrary}><Text style={styles.backLink}>← My Library</Text></Pressable>}<Text style={styles.countBadge}>{data.likedSongs.length}</Text></View>
     <View style={styles.hero}><Text style={styles.kicker}>{kicker}</Text><Text style={styles.title}>{title}</Text>{view === 'home' && <Text style={styles.subtitle}>Your saved songs, favorites, and playlists in one place.</Text>}</View>
     {error && <Text style={styles.error}>{error}</Text>}
