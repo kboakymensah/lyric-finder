@@ -5,10 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { mainNavigationItems, type MainNavigationId } from '../lib/main-navigation';
 import { persistentNavigationSurfaceStyle } from '../lib/persistent-navigation';
-import { bottomNavigationCollapsedHeight, bottomNavigationEvent, bottomNavigationTabTargetHeight, type BottomNavigationVisibility } from '../lib/bottom-navigation-scroll';
+import { bottomNavigationCollapsedHeight, bottomNavigationEvent, bottomNavigationItemWidth, bottomNavigationTabTargetHeight, type BottomNavigationVisibility } from '../lib/bottom-navigation-scroll';
 import { bottomNavigationMinimumHeight } from './music-ui';
 
 export { bottomNavigationMinimumHeight } from './music-ui';
+export { bottomNavigationItemWidth };
 
 const icons: Record<MainNavigationId, string> = {
   search: '⌕',
@@ -46,7 +47,7 @@ export function AppBottomNav() {
         return <Link key={item.id} href={item.href as Href} asChild>
           <Pressable accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected: active }} style={[styles.item, collapsed && styles.itemCollapsed]}>
             <Text accessible={false} allowFontScaling style={[styles.icon, active && styles.active]}>{icons[item.id]}</Text>
-            {!collapsed && <Text allowFontScaling style={[styles.label, active && styles.active]}>{item.label}</Text>}
+            {!collapsed && <Text allowFontScaling numberOfLines={2} style={[styles.label, active && styles.active]}>{item.label}</Text>}
           </Pressable>
         </Link>;
       })}
@@ -56,11 +57,11 @@ export function AppBottomNav() {
 
 const styles = StyleSheet.create({
   surface: {},
-  bar: { backgroundColor: '#11110F', borderTopColor: '#3B372C', borderTopWidth: 1, flexDirection: 'row', paddingHorizontal: 8, paddingTop: 9 },
+  bar: { alignItems: 'stretch', backgroundColor: '#11110F', borderTopColor: '#3B372C', borderTopWidth: 1, flexDirection: 'row', paddingHorizontal: 0, paddingTop: 9, width: '100%' },
   barCollapsed: { paddingTop: 4 },
-  item: { alignItems: 'center', flex: 1, gap: 2, minHeight: bottomNavigationTabTargetHeight, justifyContent: 'center', paddingHorizontal: 3 },
+  item: { alignItems: 'center', flexBasis: bottomNavigationItemWidth, flexGrow: 0, flexShrink: 0, gap: 2, justifyContent: 'center', minHeight: bottomNavigationTabTargetHeight, minWidth: 0, paddingHorizontal: 2 },
   itemCollapsed: { minHeight: bottomNavigationCollapsedHeight },
   icon: { color: '#C2BCA9', fontSize: 25, fontWeight: '900', lineHeight: 28 },
-  label: { color: '#C2BCA9', fontSize: 13, fontWeight: '800', textAlign: 'center' },
+  label: { color: '#C2BCA9', fontSize: 12, fontWeight: '800', lineHeight: 15, textAlign: 'center', width: '100%' },
   active: { color: '#F7C948' },
 });

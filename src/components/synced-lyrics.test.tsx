@@ -27,6 +27,7 @@ describe('SyncedLyrics', () => {
     act(() => { panel = create(<SyncedLyrics lines={[]} currentSeconds={0} isLoading={false} message="Timed lyrics aren’t available for this song." plainLyrics="Hello, it is me" />); });
     const plainLyrics = panel!.root.findByProps({ children: 'Hello, it is me' });
     expect(plainLyrics.props.allowFontScaling).toBe(true);
+    expect(panel!.root.findByProps({ children: 'These lyrics are not timed, so line highlighting is unavailable.' })).toBeTruthy();
     expect(() => panel!.root.findByProps({ children: 'Timed lyrics aren’t available for this song.' })).toThrow();
   });
 

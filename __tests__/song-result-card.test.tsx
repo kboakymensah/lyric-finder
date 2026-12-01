@@ -12,7 +12,10 @@ vi.mock('react-native', () => ({
     },
     timing: () => ({ start: () => {} }),
   },
+  Modal: 'Modal',
   Pressable: 'Pressable',
+  SafeAreaView: 'SafeAreaView',
+  ScrollView: 'ScrollView',
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: 'Text',
   View: 'View',
@@ -152,6 +155,7 @@ describe('SongResultCard', () => {
     });
 
     act(() => card!.root.findByProps({ accessibilityLabel: 'View lyrics for Hello' }).props.onPress());
+    act(() => card!.root.findByProps({ accessibilityLabel: 'Open lyrics on Genius' }).props.onPress());
     act(() => card!.root.findByProps({ accessibilityLabel: 'Choose where to listen to Hello' }).props.onPress());
     expect(card!.root.findAllByProps({ accessibilityLabel: 'Listen to Hello on Apple Music' })).toHaveLength(1);
     expect(card!.root.findAllByProps({ accessibilityLabel: 'Listen to Hello on Spotify' })).toHaveLength(1);
@@ -289,6 +293,7 @@ describe('SongResults', () => {
     });
 
     act(() => results!.root.findByProps({ accessibilityLabel: 'View lyrics for Hello' }).props.onPress());
+    act(() => results!.root.findByProps({ accessibilityLabel: 'Open lyrics on Genius' }).props.onPress());
     act(() => results!.root.findByProps({ accessibilityLabel: 'Choose where to listen to Rolling in the Deep' }).props.onPress());
     act(() => results!.root.findByProps({ accessibilityLabel: 'Listen to Rolling in the Deep on Apple Music' }).props.onPress());
     act(() => results!.root.findByProps({ accessibilityLabel: 'Remove Rolling in the Deep from liked songs' }).props.onPress());

@@ -101,8 +101,7 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   }, [playlist, sources]);
 
   function startSong(song: SongResult) {
-    if (!song.previewUrl) { setMessage('A 30-second preview is not available for this song yet.'); return; }
-    playlist.pause(); shouldAutoplay.current = true; setLibraryQueueSource(null); setQueue([]); setSingle(song); setMessage(null);
+    playlist.pause(); shouldAutoplay.current = Boolean(song.previewUrl); setLibraryQueueSource(null); setQueue([]); setSingle(song); setMessage(song.previewUrl ? null : 'No 30-second preview is available for this song. Open the full track from Song Details.');
   }
   function beginQueue(songs: SavedSong[]) {
     const playableSongs = buildPreviewQueue(songs);
@@ -129,7 +128,7 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   }
   function toggleSong(song: SongResult) { if (currentSong?.id === song.id) toggle(); else startSong(song); }
   function toggle() {
-    if (!currentSong) return;
+    if (!currentSong?.previewUrl) { setMessage('No 30-second preview is available for this song.'); return; }
     try { if (status.playing) playlist.pause(); else playlist.play(); setMessage(null); } catch { setMessage('Playback could not start. Please try another preview.'); }
   }
   function next() { if (!canNext) return; try { playlist.next(); } catch { setMessage('Playback could not start. Please try another preview.'); } }
@@ -143,7 +142,7 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   async function seekBy(seconds: number) { await seekTo(status.currentTime + seconds); }
 
   useEffect(() => {
-    if (!currentSong?.previewUrl) return;
+    if (!currentSong) return;
     const request = ++lyricRequest.current; const base = process.env.EXPO_PUBLIC_API_BASE_URL;
     setLyricLines([]); setPlainLyrics(null); setLyricMessage(null);
     setLyricLoading(true);

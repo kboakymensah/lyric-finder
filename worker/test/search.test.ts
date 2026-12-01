@@ -24,11 +24,16 @@ describe('lyric query helpers', () => {
     expect(scoreLyricMatch('hello from the other side', 'hello from nowhere')).toBe(40);
     expect(scoreLyricMatch('hello from the other side', null)).toBe(0);
   });
+
+  it('adds common phonetic spellings so a remembered love lyric can match a luv title', () => {
+    expect(normalizeLyricQuery("what's love got to do with it")).toContain("what's luv got to do with it");
+    expect(normalizeLyricQuery("what's luv got to do with it")).toContain("what's love got to do with it");
+  });
 });
 
 describe('searchSongs', () => {
   it('returns more than five distinct LRCLIB lyric matches', async () => {
-    const lyricMatches = Array.from({ length: 7 }, (_, index) => ({
+    const lyricMatches = Array.from({ length: 37 }, (_, index) => ({
       id: index + 1,
       trackName: `Song ${index + 1}`,
       artistName: `Artist ${index + 1}`,
@@ -44,8 +49,33 @@ describe('searchSongs', () => {
 
     const results = await searchSongs('remembered words from the chorus', fetcher);
 
-    expect(results).toHaveLength(7);
+    expect(results).toHaveLength(37);
     expect(results[0]).toMatchObject({ title: 'Song 1', matchScore: 100 });
+  });
+
+  it('searches Genius with the love/luv variant and includes matching title candidates', async () => {
+    const geniusQueries: string[] = [];
+    const fetcher: Fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname === 'api.genius.com') {
+        geniusQueries.push(url.searchParams.get('q') ?? '');
+        const query = url.searchParams.get('q');
+        const title = query?.includes('luv') ? "What's Luv?" : "What's Love Got to Do with It";
+        const artist = query?.includes('luv') ? 'Fat Joe' : 'Tina Turner';
+        return new Response(JSON.stringify({ response: { hits: [{ result: { id: title, title, primary_artist: { name: artist } } }] } }));
+      }
+      if (url.hostname === 'lrclib.net' && url.pathname === '/api/search') return new Response(JSON.stringify([]));
+      if (url.hostname === 'lrclib.net' && url.pathname === '/api/get') return new Response(JSON.stringify({}));
+      if (url.hostname === 'itunes.apple.com') return new Response(JSON.stringify({ results: [] }));
+      if (url.hostname === 'api.deezer.com') return new Response(JSON.stringify({ data: [] }));
+      throw new Error(`Unexpected request to ${url.hostname}${url.pathname}`);
+    });
+
+    const results = await searchSongs("what's love got to do with it", fetcher, { geniusAccessToken: 'test-token' });
+
+    expect(geniusQueries).toContain("what's luv got to do with it");
+    expect(results.map(({ artist }) => artist)).toContain('Fat Joe');
+    expect(results.findIndex(({ artist }) => artist === 'Fat Joe')).toBeLessThan(20);
   });
 
   it('combines Genius and LRCLIB matches and attaches available lyrics to the result', async () => {

@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('expo-image', () => ({ Image: 'Image' }));
 vi.mock('react-native', () => ({
   Animated: { Value: class { interpolate() { return ''; } }, View: 'AnimatedView', timing: () => ({ start: () => {} }) },
+  Modal: 'Modal',
   Pressable: 'Pressable',
+  SafeAreaView: 'SafeAreaView',
+  ScrollView: 'ScrollView',
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: 'Text',
   View: 'View',
@@ -44,14 +47,27 @@ describe('primary result actions', () => {
 });
 
 describe('result lyrics', () => {
-  it('expands provider lyrics on the search result and exposes a readable hide action', () => {
+  it('opens and closes the in-app lyrics reader', () => {
     let card: ReturnType<typeof create>;
     act(() => { card = create(<SongResultCard song={song} emphasis="best" isPlaying={false} isSaved={false} onTogglePreview={() => {}} onViewLyrics={() => {}} onListen={() => {}} onToggleSaved={() => {}} />); });
 
-    expect(() => card!.root.findByProps({ children: song.plainLyrics })).toThrow();
-    const showLyrics = card!.root.findByProps({ accessibilityLabel: 'Read full lyrics for Hello' });
-    act(() => showLyrics.props.onPress());
+    act(() => card!.root.findByProps({ accessibilityLabel: 'View lyrics for Hello' }).props.onPress());
+    act(() => card!.root.findByProps({ accessibilityLabel: 'Read lyrics in Lyric Finder' }).props.onPress());
     expect(card!.root.findByProps({ children: song.plainLyrics })).toBeTruthy();
-    expect(card!.root.findByProps({ accessibilityLabel: 'Hide full lyrics for Hello' }).props.accessibilityState).toEqual({ expanded: true });
+    act(() => card!.root.findByProps({ accessibilityLabel: 'Close in-app lyrics' }).props.onPress());
+    expect(card!.root.findByProps({ accessibilityLabel: 'View lyrics for Hello' })).toBeTruthy();
+  });
+
+  it('offers in-app lyrics and the Genius source from the View Lyrics action', () => {
+    const onViewLyrics = vi.fn();
+    let card: ReturnType<typeof create>;
+    act(() => { card = create(<SongResultCard song={song} emphasis="best" isPlaying={false} isSaved={false} onTogglePreview={() => {}} onViewLyrics={onViewLyrics} onListen={() => {}} onToggleSaved={() => {}} />); });
+
+    act(() => card!.root.findByProps({ accessibilityLabel: 'View lyrics for Hello' }).props.onPress());
+    expect(card!.root.findByProps({ accessibilityLabel: 'Read lyrics in Lyric Finder' })).toBeTruthy();
+    expect(card!.root.findByProps({ accessibilityLabel: 'Open lyrics on Genius' })).toBeTruthy();
+    act(() => card!.root.findByProps({ accessibilityLabel: 'Read lyrics in Lyric Finder' }).props.onPress());
+    expect(card!.root.findByProps({ children: song.plainLyrics })).toBeTruthy();
+    expect(card!.root.findByProps({ accessibilityLabel: 'Close in-app lyrics' })).toBeTruthy();
   });
 });

@@ -1,7 +1,7 @@
 export type Fetcher = typeof fetch;
 
 type LrcTrack = { id: number; trackName: string; artistName: string; plainLyrics?: string | null };
-type CatalogTrack = { trackId: number; trackName: string; artistName: string; artworkUrl100?: string; previewUrl?: string; trackViewUrl?: string };
+type CatalogTrack = { trackId: number; trackName: string; artistName: string; artworkUrl100?: string; previewUrl?: string; trackViewUrl?: string; primaryGenreName?: string };
 type DeezerSearchTrack = { id: number | string };
 type DeezerTrack = {
   id: number | string;
@@ -33,6 +33,14 @@ export function normalizeLyricQuery(query: string): string[] {
   variants.add(contractionNormalized);
   const words = normalized.split(' ').filter(Boolean);
   if (words.length > 5) variants.add(words.slice(0, 5).join(' '));
+  for (const variant of [...variants]) {
+    if (/\blove\b/i.test(variant)) variants.add(variant.replace(/\blove\b/gi, 'luv'));
+    if (/\bluv\b/i.test(variant)) variants.add(variant.replace(/\bluv\b/gi, 'love'));
+    if (/\byou\b/i.test(variant)) variants.add(variant.replace(/\byou\b/gi, 'u'));
+    if (/\bu\b/i.test(variant)) variants.add(variant.replace(/\bu\b/gi, 'you'));
+    if (/\bto\b/i.test(variant)) variants.add(variant.replace(/\bto\b/gi, '2'));
+    if (/\bfor\b/i.test(variant)) variants.add(variant.replace(/\bfor\b/gi, '4'));
+  }
   return [...variants];
 }
 
@@ -49,6 +57,22 @@ export function scoreLyricMatch(query: string, lyrics?: string | null): number {
 
 function snippet(lyrics?: string | null) {
   return lyrics?.split('\n').find((line) => line.trim())?.trim().slice(0, 160) ?? null;
+}
+
+function scoreTitleMatch(query: string, title: string): number {
+  const titleTokens = [...new Set(lyricTokens(title))];
+  if (!titleTokens.length || (titleTokens.length < 2 && new Set(lyricTokens(query)).size > 1)) return 0;
+  const bestCoverage = Math.max(...normalizeLyricQuery(query).map((variant) => {
+    const queryTokens = new Set(lyricTokens(variant));
+    return titleTokens.filter((token) => queryTokens.has(token)).length / titleTokens.length;
+  }));
+  if (bestCoverage < 1) return 0;
+  const shortestQueryLength = Math.min(...normalizeLyricQuery(query).map((variant) => new Set(lyricTokens(variant)).size).filter(Boolean));
+  return Math.round(70 + (30 * Math.min(1, titleTokens.length / shortestQueryLength)));
+}
+
+function scoreCandidate(query: string, candidate: Pick<SearchCandidate, 'title' | 'plainLyrics'>): number {
+  return Math.max(scoreLyricMatch(query, candidate.plainLyrics), scoreTitleMatch(query, candidate.title));
 }
 
 function normalizeCatalogText(value: string) {
@@ -138,18 +162,23 @@ async function enrichWithCatalog(trackName: string, artistName: string, fetcher:
 
 async function searchGenius(query: string, fetcher: Fetcher, accessToken?: string) {
   if (!accessToken) return [];
-  try {
-    const geniusUrl = new URL('https://api.genius.com/search');
-    geniusUrl.searchParams.set('q', query);
-    const response = await fetcher(geniusUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
-    if (!response.ok) return [];
-    const payload = await response.json() as { response?: { hits?: Array<{ result?: GeniusSong }> } };
-    return (payload.response?.hits ?? []).map((hit) => hit.result).filter((song): song is GeniusSong =>
-      Boolean(song && song.id != null && typeof song.title === 'string' && typeof song.primary_artist?.name === 'string'),
-    ).slice(0, 20);
-  } catch {
-    return [];
+  const matches = new Map<number, GeniusSong>();
+  for (const variant of normalizeLyricQuery(query)) {
+    try {
+      const geniusUrl = new URL('https://api.genius.com/search');
+      geniusUrl.searchParams.set('q', variant);
+      geniusUrl.searchParams.set('per_page', '50');
+      const response = await fetcher(geniusUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
+      if (!response.ok) continue;
+      const payload = await response.json() as { response?: { hits?: Array<{ result?: GeniusSong }> } };
+      for (const song of (payload.response?.hits ?? []).map((hit) => hit.result).filter((song): song is GeniusSong =>
+        Boolean(song && song.id != null && typeof song.title === 'string' && typeof song.primary_artist?.name === 'string'),
+      )) matches.set(song.id, song);
+    } catch {
+      // A single spelling variant can fail without discarding other useful hits.
+    }
   }
+  return [...matches.values()].slice(0, 50);
 }
 
 async function searchLrclib(query: string, fetcher: Fetcher): Promise<{ matches: LrcTrack[]; succeeded: boolean }> {
@@ -231,8 +260,8 @@ export async function searchSongs(query: string, fetcher: Fetcher = fetch, optio
   }));
 
   const ranked = merged.sort((left, right) =>
-    scoreLyricMatch(query, right.plainLyrics) - scoreLyricMatch(query, left.plainLyrics) || left.position - right.position,
-  ).slice(0, 20);
+    scoreCandidate(query, right) - scoreCandidate(query, left) || left.position - right.position,
+  ).slice(0, 50);
 
   return Promise.all(ranked.map(async (candidate) => {
     const catalog = await enrichWithCatalog(candidate.title, candidate.artist, fetcher);
@@ -245,7 +274,8 @@ export async function searchSongs(query: string, fetcher: Fetcher = fetch, optio
       lyricSnippet: snippet(candidate.plainLyrics), plainLyrics: candidate.plainLyrics,
       previewUrl: catalog?.previewUrl ?? candidate.previewUrl,
       listenUrl,
-      matchScore: scoreLyricMatch(query, candidate.plainLyrics),
+      genre: catalog?.primaryGenreName ?? null,
+      matchScore: scoreCandidate(query, candidate),
     };
   }));
 }

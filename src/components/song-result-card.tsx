@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Playlist } from '../lib/library';
 import type { ListeningPlatform } from '../lib/listening-platforms';
@@ -43,6 +43,8 @@ export function SongResultCard({
 }: SongResultCardProps) {
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
   const [showListeningPicker, setShowListeningPicker] = useState(false);
+  const [showLyricsOptions, setShowLyricsOptions] = useState(false);
+  const [showInAppLyrics, setShowInAppLyrics] = useState(false);
   const [showFullLyrics, setShowFullLyrics] = useState(false);
   const [playlistAdded, setPlaylistAdded] = useState(false);
   const playlistHighlight = useRef(new Animated.Value(0)).current;
@@ -104,10 +106,20 @@ export function SongResultCard({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`View lyrics for ${song.title}`}
-            onPress={() => onViewLyrics(song)}
+            accessibilityState={{ expanded: showLyricsOptions }}
+            onPress={() => setShowLyricsOptions((open) => !open)}
             style={[styles.actionBar, styles.lyricsBar]}>
             <Text style={styles.actionText}>{primaryActionLabels[0]}</Text>
           </Pressable>
+          {showLyricsOptions && <View style={styles.lyricsOptions}>
+            <Text style={styles.pickerHint}>Choose where to read</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Read lyrics in Lyric Finder" onPress={() => { setShowLyricsOptions(false); setShowInAppLyrics(true); }} style={styles.lyricsChoice}>
+              <Text style={styles.listeningChoiceText}>Read in Lyric Finder</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Open lyrics on Genius" onPress={() => { setShowLyricsOptions(false); onViewLyrics(song); }} style={styles.lyricsChoice}>
+              <Text style={styles.listeningChoiceText}>{song.lyricsUrl ? 'Open on Genius' : 'Search Genius'}</Text>
+            </Pressable>
+          </View>}
           {song.previewUrl ? (
             <Pressable accessibilityRole="button" accessibilityLabel={previewLabel} onPress={onTogglePreview} style={[styles.actionBar, styles.previewBar]}>
               <Text style={styles.actionText}>{isPlaying ? 'Pause Preview' : primaryActionLabels[1]}</Text>
@@ -184,6 +196,21 @@ export function SongResultCard({
           )}
         </View>
       </View>
+      <Modal animationType="slide" onRequestClose={() => setShowInAppLyrics(false)} visible={showInAppLyrics}>
+        <SafeAreaView style={styles.inAppLyricsScreen}>
+          <View style={styles.inAppLyricsHeader}>
+            <Text style={styles.inAppLyricsHeading}>LYRICS</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close in-app lyrics" onPress={() => setShowInAppLyrics(false)} style={styles.closeLyricsButton}><Text style={styles.closeLyricsText}>Done</Text></Pressable>
+          </View>
+          <ScrollView contentContainerStyle={styles.inAppLyricsContent}>
+            <Text allowFontScaling style={styles.inAppLyricsTitle}>{song.title}</Text>
+            <Text allowFontScaling style={styles.inAppLyricsArtist}>{song.artist}</Text>
+            {song.plainLyrics ? <Text accessibilityRole="text" allowFontScaling style={styles.inAppLyricsText}>{song.plainLyrics}</Text> : <Text allowFontScaling style={styles.pickerHint}>Full lyrics aren’t available in Lyric Finder for this song.</Text>}
+            {song.lyricSnippet && !song.plainLyrics && <Text allowFontScaling style={styles.inAppLyricsText}>{song.lyricSnippet}</Text>}
+            <Text allowFontScaling style={styles.sourceNote}>Lyrics are provided by available catalog sources. If this result has a Genius page, use the Genius option on the song card to view it there.</Text>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </View>
   );
 }
@@ -290,6 +317,8 @@ const styles = StyleSheet.create({
   listenText: {
     color: '#F7C948',
   },
+  lyricsOptions: { backgroundColor: '#1D1C18', borderColor: '#3B372C', borderRadius: 12, borderWidth: 1, gap: 8, padding: 12 },
+  lyricsChoice: { alignItems: 'center', backgroundColor: '#302B1B', borderRadius: 10, justifyContent: 'center', minHeight: 48, paddingHorizontal: 12 },
   listeningPicker: {
     backgroundColor: '#0B0B0A',
     borderColor: '#F7C948',
@@ -349,4 +378,14 @@ const styles = StyleSheet.create({
     color: '#FFF7DF',
     fontWeight: '700',
   },
+  inAppLyricsScreen: { backgroundColor: '#0B0B0A', flex: 1 },
+  inAppLyricsHeader: { alignItems: 'center', borderBottomColor: '#3B372C', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 12 },
+  inAppLyricsHeading: { color: '#F7C948', fontSize: 12, fontWeight: '900', letterSpacing: 2 },
+  closeLyricsButton: { alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 56 },
+  closeLyricsText: { color: '#F7C948', fontSize: 16, fontWeight: '800' },
+  inAppLyricsContent: { gap: 12, padding: 22, paddingBottom: 48 },
+  inAppLyricsTitle: { color: '#FFF7DF', fontSize: 28, fontWeight: '900' },
+  inAppLyricsArtist: { color: '#BDB6A4', fontSize: 18, marginBottom: 12 },
+  inAppLyricsText: { color: '#E5DECC', fontSize: 18, lineHeight: 30 },
+  sourceNote: { color: '#AAA69C', fontSize: 12, lineHeight: 18, marginTop: 20 },
 });

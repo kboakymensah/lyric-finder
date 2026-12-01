@@ -3,14 +3,14 @@ import { useEffect, useRef } from 'react';
 
 import { activeLyricIndex, type TimedLyricLine } from '../lib/synced-lyrics';
 
-type SyncedLyricsProps = { lines: TimedLyricLine[]; plainLyrics?: string | null; currentSeconds: number; isLoading: boolean; message: string | null; expanded?: boolean; canHighlight?: boolean };
+type SyncedLyricsProps = { lines: TimedLyricLine[]; plainLyrics?: string | null; currentSeconds: number; isLoading: boolean; message: string | null; expanded?: boolean; canHighlight?: boolean; offsetSeconds?: number };
 
-export function SyncedLyrics({ lines, plainLyrics = null, currentSeconds, isLoading, message, expanded = false, canHighlight = true }: SyncedLyricsProps) {
+export function SyncedLyrics({ lines, plainLyrics = null, currentSeconds, isLoading, message, expanded = false, canHighlight = true, offsetSeconds = 0 }: SyncedLyricsProps) {
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const activeIndex = canHighlight ? activeLyricIndex(lines, currentSeconds) : null;
+  const activeIndex = canHighlight ? activeLyricIndex(lines, currentSeconds + offsetSeconds) : null;
   useEffect(() => { if (canHighlight && activeIndex !== null) scrollRef.current?.scrollTo({ y: Math.max(0, (activeIndex * 34) - 68), animated: true }); }, [activeIndex, canHighlight]);
   if (isLoading) return <Text allowFontScaling accessibilityLiveRegion="polite" style={styles.muted}>Loading timed lyrics…</Text>;
-  if (!lines.length && plainLyrics) return <Text accessibilityRole="text" allowFontScaling style={styles.plainLyrics}>{plainLyrics}</Text>;
+  if (!lines.length && plainLyrics) return <View><Text allowFontScaling style={styles.explanation}>These lyrics are not timed, so line highlighting is unavailable.</Text><Text accessibilityRole="text" allowFontScaling style={styles.plainLyrics}>{plainLyrics}</Text></View>;
   if (message) return <Text allowFontScaling accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>;
   const lyricLines = lines.map((line, index) => <View key={`${line.timeSeconds}-${index}`}><Text accessibilityRole="text" allowFontScaling style={[styles.line, index === activeIndex && styles.active]}>{line.text}</Text></View>);
   const explanation = !canHighlight && <Text allowFontScaling style={styles.explanation}>Lyrics are shown for reference; this preview excerpt cannot be line-synced.</Text>;

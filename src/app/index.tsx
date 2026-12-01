@@ -10,6 +10,7 @@ import { listeningUrl } from '../lib/listening-platforms';
 import { addRecentSearch, parseRecentSearches, removeRecentSearch } from '../lib/recent-searches';
 import { lyricHookPrompts, lyricInputLimit, searchScreenCopy } from '../lib/search-screen';
 import { addSearchMemory, parseSearchMemories, removeSearchMemory, type SearchMemory } from '../lib/search-memories';
+import { addSearchHistory, parseSearchHistory } from '../lib/search-history';
 import { screenContentBottomInset } from '../components/music-ui';
 import { SongResults } from '../components/song-results';
 import { DisclosureSection } from '../components/disclosure-section';
@@ -20,6 +21,7 @@ import type { SongResult } from '../types/song';
 import { useBottomNavigationScroll } from '../hooks/use-bottom-navigation-scroll';
 
 const SEARCH_MEMORY_STORAGE_KEY = '@lyric-finder/search-memories-v1';
+const SEARCH_HISTORY_STORAGE_KEY = '@lyric-finder/search-history-v1';
 
 export default function Home() {
   const [lyrics, setLyrics] = useState('');
@@ -100,6 +102,11 @@ export default function Home() {
       setHasSearched(true);
       saveRecentSearch(query);
       saveSearchMemory(query, place, results[0]);
+      void AsyncStorage.getItem(SEARCH_HISTORY_STORAGE_KEY).then((stored) => {
+        const history = stored ? parseSearchHistory(stored) : [];
+        const next = addSearchHistory(history, results, query, new Date().toISOString(), place);
+        return AsyncStorage.setItem(SEARCH_HISTORY_STORAGE_KEY, JSON.stringify(next));
+      }).catch(() => {});
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Search is temporarily unavailable.');
     } finally {

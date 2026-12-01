@@ -6,6 +6,7 @@ type CatalogTrack = {
   artworkUrl100?: string;
   previewUrl?: string;
   trackViewUrl?: string;
+  primaryGenreName?: string;
 };
 
 type CatalogResponse = {
@@ -65,6 +66,7 @@ export async function enrichMissingCatalog(
       artworkUrl: song.artworkUrl ?? match.artworkUrl100 ?? null,
       previewUrl: song.previewUrl ?? match.previewUrl ?? null,
       listenUrl: match.trackViewUrl ?? song.listenUrl,
+      genre: song.genre ?? match.primaryGenreName ?? null,
     };
   } catch {
     return song;
