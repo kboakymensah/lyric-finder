@@ -11,6 +11,12 @@ npm start
 
 The deployed Worker URL is already configured in the local `.env` file. On iPhone, open the project using Expo Go. For Android, build an `.aab` then upload it to Google Play Console → Testing → Internal testing.
 
+### Expo Go QR
+
+Scan this code with your iPhone camera while your phone and the Mac running Metro are on the same Wi-Fi. If Metro stops or the Mac's address changes, run `npm start -- --lan` and scan the new code in the terminal.
+
+<img src="./expo-go-qr.png" alt="Expo Go QR code for the local Metro server" width="220">
+
 ## Deploy the free backend
 
 The Worker has no secrets or paid API keys. Create a free Cloudflare account, then run:
