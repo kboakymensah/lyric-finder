@@ -38,9 +38,7 @@ export async function fetchSongLyrics(
     }
   }
 
-  const url = new URL('https://lrclib.net/api/search');
-  url.searchParams.set('track_name', title);
-  url.searchParams.set('artist_name', artist);
+  const url = `https://lrclib.net/api/search?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`;
   const headers = { 'Lrclib-Client': 'LyricFinder/1.0 (https://github.com/kboakymensah/lyric-finder)' };
   const response = await fetchWithTimeout(url, { headers }, 7000, fetcher);
   if (!response.ok) throw new Error('Could not load lyrics from the catalog.');

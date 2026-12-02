@@ -35,8 +35,7 @@ function score(query: string, lyrics: string | null | undefined) {
 export async function searchLrclibDirect(query: string, fetcher: SearchFetcher = fetch): Promise<SongResult[]> {
   const records = new Map<string, LrclibSearchResult>();
   for (const variant of queryVariants(query)) {
-    const url = new URL('https://lrclib.net/api/search');
-    url.searchParams.set('q', variant);
+    const url = `https://lrclib.net/api/search?q=${encodeURIComponent(variant)}`;
     const response = await fetcher(url);
     if (!response.ok) continue;
     const matches = await response.json() as LrclibSearchResult[];

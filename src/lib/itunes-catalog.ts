@@ -43,22 +43,21 @@ export async function enrichMissingCatalog(
 ): Promise<SongResult> {
   if (isComplete(song)) return song;
 
-  const url = new URL('https://itunes.apple.com/search');
-  url.searchParams.set('term', `${song.title} ${song.artist}`);
-  url.searchParams.set('entity', 'song');
-  url.searchParams.set('limit', '5');
+  const term = encodeURIComponent(`${song.title} ${song.artist}`);
+  const url = `https://itunes.apple.com/search?term=${term}&entity=song&limit=25`;
 
   try {
     const response = await fetcher(url);
     if (!response.ok) return song;
 
     const body = (await response.json()) as CatalogResponse;
-    const match = body.results?.find((track) =>
+    const matches = body.results?.filter((track) =>
       track.trackName
       && track.artistName
       && normalizeTitle(track.trackName) === normalizeTitle(song.title)
       && isCompatibleArtist(track.artistName, song.artist));
 
+    const match = matches?.find((track) => track.previewUrl) ?? matches?.[0];
     if (!match) return song;
 
     return {

@@ -20,5 +20,6 @@ it('finds matching timed lyrics when the worker has no lyrics endpoint', async (
       { trackName: 'DTB Interlude', artistName: 'A Boogie Wit Da Hoodie', syncedLyrics: '[00:02.00]First line' },
     ]));
   const lyrics = await fetchSongLyrics('D.T.B. (Interlude)', 'A Boogie wit da Hoodie', 'https://worker.example', fetcher);
+  expect(fetcher).toHaveBeenLastCalledWith(expect.stringContaining('artist_name=A%20Boogie%20wit%20da%20Hoodie'), expect.anything());
   expect(lyrics.lines).toEqual([{ timeSeconds: 2, text: 'First line' }]);
 });

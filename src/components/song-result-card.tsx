@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { fetchSongLyrics } from '../lib/lyric-fallback';
+import { useSongLyrics } from '../lib/use-song-lyrics';
 import type { Playlist } from '../lib/library';
 import type { ListeningPlatform } from '../lib/listening-platforms';
 import type { SongResult } from '../types/song';
@@ -46,21 +46,8 @@ export function SongResultCard({
 }: SongResultCardProps) {
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
   const [showListeningPicker, setShowListeningPicker] = useState(false);
-  const [showLyricsOptions, setShowLyricsOptions] = useState(false);
   const [showInAppLyrics, setShowInAppLyrics] = useState(false);
-  const [lookedUpLyrics, setLookedUpLyrics] = useState<{ songId: string; text: string | null; error: boolean } | null>(null);
-  const lookup = lookedUpLyrics?.songId === song.id ? lookedUpLyrics : null;
-  const lyricText = song.plainLyrics || lookup?.text;
-  useEffect(() => {
-    if (!showInAppLyrics || song.plainLyrics || lookup) return;
-    let active = true;
-    void fetchSongLyrics(song.title, song.artist).then(({ plainLyrics, lines }) => {
-      if (active) setLookedUpLyrics({ songId: song.id, text: plainLyrics || lines.map(({ text }) => text).join('\n') || null, error: false });
-    }).catch(() => {
-      if (active) setLookedUpLyrics({ songId: song.id, text: null, error: true });
-    });
-    return () => { active = false; };
-  }, [showInAppLyrics, song.id, song.title, song.artist, song.plainLyrics, lookup]);
+  const { text: lyricText, lookup, retry } = useSongLyrics(song, showInAppLyrics);
   const [showLocationSheet, setShowLocationSheet] = useState(false);
   const [placeName, setPlaceName] = useState('');
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
@@ -126,20 +113,10 @@ export function SongResultCard({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`View lyrics for ${song.title}`}
-            accessibilityState={{ expanded: showLyricsOptions }}
-            onPress={() => setShowLyricsOptions((open) => !open)}
+            onPress={() => setShowInAppLyrics(true)}
             style={[styles.actionBar, styles.lyricsBar]}>
             <Text style={styles.actionText}>{primaryActionLabels[0]}</Text>
           </Pressable>
-          {showLyricsOptions && <View style={styles.lyricsOptions}>
-            <Text style={styles.pickerHint}>Choose where to read</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Read lyrics in Lyric Finder" onPress={() => { setShowLyricsOptions(false); setShowInAppLyrics(true); }} style={styles.lyricsChoice}>
-              <Text style={styles.listeningChoiceText}>Read in Lyric Finder</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Open lyrics on Genius" onPress={() => { setShowLyricsOptions(false); onViewLyrics(song); }} style={styles.lyricsChoice}>
-              <Text style={styles.listeningChoiceText}>{song.lyricsUrl ? 'Open on Genius' : 'Search Genius'}</Text>
-            </Pressable>
-          </View>}
           {onSaveLocation && <Pressable accessibilityRole="button" accessibilityLabel={`Save a location for ${song.title}`} onPress={() => { setLocationMessage(null); setShowLocationSheet(true); }} style={[styles.actionBar, styles.listenBar]}><Text style={[styles.actionText, styles.listenText]}>Save location</Text></Pressable>}
           {song.previewUrl ? (
             <Pressable accessibilityRole="button" accessibilityLabel={previewLabel} onPress={onTogglePreview} style={[styles.actionBar, styles.previewBar]}>
@@ -217,7 +194,7 @@ export function SongResultCard({
           )}
         </View>
       </View>
-      <Modal animationType="slide" onRequestClose={() => setShowInAppLyrics(false)} visible={showInAppLyrics}>
+      <Modal accessibilityLabel="In-app lyrics reader" animationType="slide" onRequestClose={() => setShowInAppLyrics(false)} visible={showInAppLyrics}>
         <SafeAreaView style={styles.inAppLyricsScreen}>
           <View style={styles.inAppLyricsHeader}>
             <Text style={styles.inAppLyricsHeading}>LYRICS</Text>
@@ -229,10 +206,8 @@ export function SongResultCard({
             {lyricText ? <Text accessibilityRole="text" allowFontScaling style={styles.inAppLyricsText}>{lyricText}</Text> :
               <Text accessibilityLiveRegion="polite" style={styles.pickerHint}>{!lookup ? 'Looking up lyrics…' : lookup.error ? 'Could not load lyrics.' : 'Full lyrics aren’t available for this song.'}</Text>}
             {lookup && !lyricText && song.lyricSnippet && <Text allowFontScaling style={styles.inAppLyricsText}>{song.lyricSnippet}</Text>}
-            {lookup?.error && <Pressable accessibilityRole="button" onPress={() => {
-              setLookedUpLyrics(null);
-            }} style={[styles.actionBar, styles.lyricsBar]}><Text style={styles.actionText}>Try again</Text></Pressable>}
-            {lookup && !lyricText && <Pressable accessibilityRole="button" onPress={() => {
+            {lookup?.error && <Pressable accessibilityRole="button" onPress={retry} style={[styles.actionBar, styles.lyricsBar]}><Text style={styles.actionText}>Try again</Text></Pressable>}
+            {showInAppLyrics && (song.lyricsUrl || lookup) && <Pressable accessibilityRole="button" accessibilityLabel="Open lyrics on Genius" onPress={() => {
               setShowInAppLyrics(false);
               onViewLyrics(song);
             }} style={[styles.actionBar, styles.lyricsBar]}><Text style={styles.actionText}>Open lyrics source</Text></Pressable>}
@@ -366,8 +341,6 @@ const styles = StyleSheet.create({
   listenText: {
     color: '#F7C948',
   },
-  lyricsOptions: { backgroundColor: '#1D1C18', borderColor: '#3B372C', borderRadius: 12, borderWidth: 1, gap: 8, padding: 12 },
-  lyricsChoice: { alignItems: 'center', backgroundColor: '#302B1B', borderRadius: 10, justifyContent: 'center', minHeight: 48, paddingHorizontal: 12 },
   listeningPicker: {
     backgroundColor: '#0B0B0A',
     borderColor: '#F7C948',

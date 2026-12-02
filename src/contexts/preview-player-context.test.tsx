@@ -9,6 +9,7 @@ const nativeStatus = vi.hoisted(() => ({ currentIndex: 0, trackCount: 0, current
 const storage = vi.hoisted(() => ({ getItem: vi.fn().mockResolvedValue(null), setItem: vi.fn().mockResolvedValue(undefined) }));
 
 vi.mock('expo-audio', () => ({
+  setAudioModeAsync: vi.fn().mockResolvedValue(undefined),
   useAudioPlaylist: ({ sources }: { sources?: string[] }) => {
     nativePlaylist.sources = sources ?? [];
     return nativePlaylist;

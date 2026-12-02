@@ -1,4 +1,4 @@
-import { useAudioPlaylist, useAudioPlaylistStatus, type AudioPlaylistLoopMode } from 'expo-audio';
+import { setAudioModeAsync, useAudioPlaylist, useAudioPlaylistStatus, type AudioPlaylistLoopMode } from 'expo-audio';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -39,6 +39,7 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   const [relatedLoading, setRelatedLoading] = useState(false);
   const [recentlyPlayed, setRecentlyPlayed] = useState<SavedSong[]>([]);
   const lyricRequest = useRef(0);
+  const [awaitingPlayback, setAwaitingPlayback] = useState(false);
   const shouldAutoplay = useRef(false);
   const playbackModeRef = useRef<PlaybackMode>('repeat-all');
   const pendingQueueRestore = useRef<{ index: number; seconds: number; shouldPlay: boolean } | null>(null);
@@ -71,10 +72,27 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   }, [currentSong?.id]);
 
   useEffect(() => {
+    void setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!awaitingPlayback) return;
+    if (status.playing) {
+      setAwaitingPlayback(false);
+      return;
+    }
+    const timeout = setTimeout(() => {
+      setAwaitingPlayback(false);
+      setMessage('Preview did not start. Tap Play to retry, or use Listen on… to open the track.');
+    }, 10_000);
+    return () => clearTimeout(timeout);
+  }, [awaitingPlayback, playlist, status.playing]);
+
+  useEffect(() => {
     if (!shouldAutoplay.current || !sources.length) return;
-    try { playlist.play(); setMessage(null); } catch { setMessage('Playback could not start. Please try another preview.'); }
+    try { playlist.play(); setAwaitingPlayback(true); setMessage(null); } catch { setMessage('Playback could not start. Please try another preview.'); }
     shouldAutoplay.current = false;
-  }, [playlist, sources.length]);
+  }, [playlist, sources]);
 
   useEffect(() => {
     const restore = pendingQueueRestore.current;
@@ -118,7 +136,12 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   function toggleSong(song: SongResult) { if (currentSong?.id === song.id) toggle(); else startSong(song); }
   function toggle() {
     if (!currentSong?.previewUrl) { setMessage('No 30-second preview is available for this song.'); return; }
-    try { if (status.playing) playlist.pause(); else playlist.play(); setMessage(null); } catch { setMessage('Playback could not start. Please try another preview.'); }
+    try {
+      if (status.playing) playlist.pause();
+      else playlist.play();
+      setAwaitingPlayback(!status.playing);
+      setMessage(null);
+    } catch { setMessage('Playback could not start. Please try another preview.'); }
   }
   function next() { if (!canNext) return; try { playlist.next(); } catch { setMessage('Playback could not start. Please try another preview.'); } }
   function previous() { if (!canPrevious) return; try { playlist.previous(); } catch { setMessage('Playback could not start. Please try another preview.'); } }
@@ -137,7 +160,12 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
     setLyricLoading(true);
     void (async () => {
       try {
-        const { lines, plainLyrics: plain } = await fetchSongLyrics(currentSong.title, currentSong.artist);
+        const supplied = 'plainLyrics' in currentSong ? currentSong.plainLyrics?.trim() : null;
+        const { lines, plainLyrics } = await fetchSongLyrics(currentSong.title, currentSong.artist).catch((error) => {
+          if (!supplied) throw error;
+          return { lines: [], plainLyrics: supplied };
+        });
+        const plain = plainLyrics || supplied || null;
         if (request !== lyricRequest.current) return;
         setLyricLines(lines); setPlainLyrics(plain); if (!lines.length && !plain) setLyricMessage('Lyrics aren’t available for this song.');
       } catch { if (request === lyricRequest.current) setLyricMessage('Lyrics aren’t available for this song.'); }
