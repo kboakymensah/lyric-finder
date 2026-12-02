@@ -210,9 +210,25 @@ async function fetchPlainLyrics(trackName: string, artistName: string, fetcher: 
   url.searchParams.set('artist_name', artistName);
   try {
     const response = await fetcher(url, { headers: { 'Lrclib-Client': 'LyricFinder/1.0' } });
+    if (response.ok) {
+      const body = await response.json() as { plainLyrics?: unknown };
+      if (typeof body.plainLyrics === 'string' && body.plainLyrics.trim()) return body.plainLyrics.trim();
+    }
+  } catch {
+    // Continue to metadata search for alternate releases.
+  }
+  try {
+    const searchUrl = new URL('https://lrclib.net/api/search');
+    searchUrl.searchParams.set('q', `${trackName} ${artistName}`);
+    const response = await fetcher(searchUrl, { headers: { 'Lrclib-Client': 'LyricFinder/1.0' } });
     if (!response.ok) return null;
-    const lyrics = (await response.json() as { plainLyrics?: unknown }).plainLyrics;
-    return typeof lyrics === 'string' && lyrics.trim() ? lyrics.trim() : null;
+    const records = await response.json() as LrcTrack[];
+    const normalize = (value: string) => value.toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const match = (Array.isArray(records) ? records : []).find((record) =>
+      normalize(record.trackName) === normalize(trackName) && normalize(record.artistName) === normalize(artistName) &&
+      typeof record.plainLyrics === 'string' && record.plainLyrics.trim(),
+    );
+    return match?.plainLyrics?.trim() || null;
   } catch {
     return null;
   }

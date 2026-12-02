@@ -2,26 +2,15 @@ import { useAudioPlaylist, useAudioPlaylistStatus, type AudioPlaylistLoopMode } 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { fetchWithTimeout } from '../../lib/request';
 import { buildPreviewQueue, clampPreviewSeek, shufflePreviewQueue, type PlaybackMode } from '../lib/preview-queue';
 import { findRelatedSongs } from '../lib/related-songs';
 import { addRecentlyPlayed, parseRecentlyPlayed } from '../lib/recently-played';
-import { parseLrclibLyrics } from '../lib/lyric-fallback';
+import { fetchSongLyrics } from '../lib/lyric-fallback';
 import type { TimedLyricLine } from '../lib/synced-lyrics';
 import type { SavedSong, SongResult } from '../types/song';
 
 type PlayableSong = SongResult | SavedSong;
 type LibraryQueueSource = 'liked' | 'favorites';
-const emptyLyrics = { lines: [] as TimedLyricLine[], plainLyrics: null as string | null };
-
-async function fetchDirectLyrics(title: string, artist: string) {
-  const url = new URL('https://lrclib.net/api/get');
-  url.searchParams.set('track_name', title);
-  url.searchParams.set('artist_name', artist);
-  const response = await fetchWithTimeout(url, { headers: { 'Lrclib-Client': 'LyricFinder/1.0 (https://github.com/kboakymensah/lyric-finder)' } });
-  if (!response.ok) return emptyLyrics;
-  return parseLrclibLyrics(await response.json() as Record<string, unknown>);
-}
 type PreviewPlayerValue = {
   currentSong: PlayableSong | null; currentIndex: number; queue: SavedSong[]; canNext: boolean; canPrevious: boolean;
   isPlaying: boolean; message: string | null; currentSeconds: number; durationSeconds: number; playbackMode: PlaybackMode;
@@ -143,16 +132,12 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!currentSong) return;
-    const request = ++lyricRequest.current; const base = process.env.EXPO_PUBLIC_API_BASE_URL;
+    const request = ++lyricRequest.current;
     setLyricLines([]); setPlainLyrics(null); setLyricMessage(null);
     setLyricLoading(true);
     void (async () => {
       try {
-        const workerResponse = base ? await fetchWithTimeout(`${base}/lyrics`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: currentSong.title, artist: currentSong.artist }) }) : null;
-        const workerBody = workerResponse?.ok ? await workerResponse.json() as Record<string, unknown> : emptyLyrics;
-        let lines = Array.isArray(workerBody.lines) ? workerBody.lines as TimedLyricLine[] : [];
-        let plain = typeof workerBody.plainLyrics === 'string' && workerBody.plainLyrics.trim() ? workerBody.plainLyrics.trim() : null;
-        if (!lines.length && !plain) ({ lines, plainLyrics: plain } = await fetchDirectLyrics(currentSong.title, currentSong.artist));
+        const { lines, plainLyrics: plain } = await fetchSongLyrics(currentSong.title, currentSong.artist);
         if (request !== lyricRequest.current) return;
         setLyricLines(lines); setPlainLyrics(plain); if (!lines.length && !plain) setLyricMessage('Lyrics aren’t available for this song.');
       } catch { if (request === lyricRequest.current) setLyricMessage('Lyrics aren’t available for this song.'); }

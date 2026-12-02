@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router, type Href } from 'expo-router';
 import { ActivityIndicator, Keyboard, Linking, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { validateLyrics } from '../../lib/validation';
@@ -7,37 +7,53 @@ import { fetchWithTimeout } from '../../lib/request';
 import { lyricDestination } from '../../lib/genius-links';
 import { enrichMissingCatalog } from '../lib/itunes-catalog';
 import { listeningUrl } from '../lib/listening-platforms';
+import { searchLrclibDirect } from '../lib/direct-lyric-search';
 import { addRecentSearch, parseRecentSearches, removeRecentSearch } from '../lib/recent-searches';
 import { lyricHookPrompts, lyricInputLimit, searchScreenCopy } from '../lib/search-screen';
-import { addSearchMemory, parseSearchMemories, removeSearchMemory, type SearchMemory } from '../lib/search-memories';
-import { addSearchHistory, parseSearchHistory } from '../lib/search-history';
+import { addSearchHistory, parseSearchHistory, SEARCH_HISTORY_STORAGE_KEY } from '../lib/search-history';
 import { screenContentBottomInset } from '../components/music-ui';
 import { SongResults } from '../components/song-results';
 import { DisclosureSection } from '../components/disclosure-section';
 import { useLibrary } from '../contexts/library-context';
 import { usePreviewPlayer } from '../contexts/preview-player-context';
 import { useSongDetails } from '../contexts/song-details-context';
+import { useSongLocations } from '../contexts/song-locations-context';
+import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
 import type { SongResult } from '../types/song';
 
-const SEARCH_MEMORY_STORAGE_KEY = '@lyric-finder/search-memories-v1';
-const SEARCH_HISTORY_STORAGE_KEY = '@lyric-finder/search-history-v1';
+let historyWrite = Promise.resolve();
 
 export default function Home() {
   const [lyrics, setLyrics] = useState('');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
-  const [memoryPlace, setMemoryPlace] = useState('');
-  const [searchMemories, setSearchMemories] = useState<SearchMemory[]>([]);
+  const [resultQuery, setResultQuery] = useState('');
   const [songs, setSongs] = useState<SongResult[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const previewPlayer = usePreviewPlayer();
+  const pendingPreview = useRef<{ song: SongResult; query: string } | null>(null);
+  const playingId = previewPlayer.isPlaying ? previewPlayer.currentSong?.id : null;
+
+  useEffect(() => {
+    const pending = pendingPreview.current;
+    if (!pending || pending.song.id !== playingId) return;
+    pendingPreview.current = null;
+    const previewedAt = new Date().toISOString();
+    historyWrite = historyWrite.then(async () => {
+      const stored = await AsyncStorage.getItem(SEARCH_HISTORY_STORAGE_KEY);
+      const history = stored ? parseSearchHistory(stored) : [];
+      const remaining = history.filter((entry) => entry.song.id !== pending.song.id);
+      const next = addSearchHistory(remaining, [pending.song], pending.query, previewedAt);
+      await AsyncStorage.setItem(SEARCH_HISTORY_STORAGE_KEY, JSON.stringify(next));
+    }).catch(() => setMessage('Could not save this preview to Search History.'));
+  }, [playingId]);
   const { openSong } = useSongDetails();
   const { addToPlaylist, data: library, error: libraryError, isFavorite, isLiked, toggleFavorite, toggleSong } = useLibrary();
+  const { saveCurrent, saveManual } = useSongLocations();
 
   useEffect(() => {
     void AsyncStorage.getItem('@lyric-finder/recent-searches-v1').then((stored) => setRecentSearches(stored ? parseRecentSearches(stored) : [])).catch(() => setRecentSearches([]));
-    void AsyncStorage.getItem(SEARCH_MEMORY_STORAGE_KEY).then((stored) => setSearchMemories(stored ? parseSearchMemories(stored) : [])).catch(() => setSearchMemories([]));
   }, []);
 
   function saveRecentSearch(query: string) {
@@ -50,17 +66,6 @@ export default function Home() {
     const next = removeRecentSearch(recentSearches, query);
     setRecentSearches(next);
     void AsyncStorage.setItem('@lyric-finder/recent-searches-v1', JSON.stringify(next));
-    const nextMemories = removeSearchMemory(searchMemories, query);
-    setSearchMemories(nextMemories);
-    void AsyncStorage.setItem(SEARCH_MEMORY_STORAGE_KEY, JSON.stringify(nextMemories));
-  }
-
-  function saveSearchMemory(query: string, place: string, song?: SongResult) {
-    const metadata = song ? { song: { id: song.id, title: song.title, artist: song.artist, artworkUrl: song.artworkUrl } } : undefined;
-    const next = addSearchMemory(searchMemories, query, place, metadata);
-    if (next === searchMemories) return;
-    setSearchMemories(next);
-    void AsyncStorage.setItem(SEARCH_MEMORY_STORAGE_KEY, JSON.stringify(next));
   }
 
   async function openExternal(url: string | null, unavailableMessage: string) {
@@ -74,7 +79,18 @@ export default function Home() {
     }
   }
 
-  async function search(query = lyrics, place = memoryPlace) {
+  async function openLyricsSource(song: SongResult) {
+    const url = lyricDestination(song, lyrics).url;
+    if (!url) return setMessage('No lyrics source was found for this song.');
+    try {
+      if (process.env.EXPO_OS === 'web') await Linking.openURL(url);
+      else await openBrowserAsync(url, { presentationStyle: WebBrowserPresentationStyle.AUTOMATIC });
+    } catch {
+      setMessage('The lyrics source could not be opened. Please try again.');
+    }
+  }
+
+  async function search(query = lyrics) {
     const error = validateLyrics(query);
     if (error) return setMessage(error);
     const base = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -86,27 +102,34 @@ export default function Home() {
     setHasSearched(false);
 
     try {
-      const response = await fetchWithTimeout(`${base}/search`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ lyrics: query }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? 'Search is temporarily unavailable.');
-      const results = await Promise.all(
-        (body.results as SongResult[]).map((song) => enrichMissingCatalog(song)),
-      );
+      let workerResults: SongResult[] = [];
+      let workerError: Error | null = null;
+      try {
+        const response = await fetchWithTimeout(`${base}/search`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ lyrics: query }),
+        });
+        const body = await response.json();
+        if (response.ok && Array.isArray(body.results)) workerResults = body.results as SongResult[];
+        else if (response.status < 500) throw new Error(body.error ?? 'Search is temporarily unavailable.');
+        else workerError = new Error(body.error ?? 'Search service unavailable.');
+      } catch (error) {
+        if (error instanceof Error && !/failed to fetch|network request failed|load failed/i.test(error.message)) throw error;
+        workerError = error instanceof Error ? error : new Error('Search service unavailable.');
+      }
+      const directMatches = workerResults.length ? [] : await searchLrclibDirect(query);
+      if (!workerResults.length && !directMatches.length && workerError) throw workerError;
+      const results = await Promise.all((workerResults.length ? workerResults : directMatches).map((song) => enrichMissingCatalog(song)));
       setSongs(results);
       setHasSearched(true);
       saveRecentSearch(query);
-      saveSearchMemory(query, place, results[0]);
-      void AsyncStorage.getItem(SEARCH_HISTORY_STORAGE_KEY).then((stored) => {
-        const history = stored ? parseSearchHistory(stored) : [];
-        const next = addSearchHistory(history, results, query, new Date().toISOString(), place);
-        return AsyncStorage.setItem(SEARCH_HISTORY_STORAGE_KEY, JSON.stringify(next));
-      }).catch(() => {});
+      setResultQuery(query);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Search is temporarily unavailable.');
+      const message = e instanceof Error ? e.message : '';
+      setMessage(/failed to fetch|network request failed|load failed/i.test(message)
+        ? 'Could not reach lyric search. Check your connection and try again.'
+        : message || 'Search is temporarily unavailable.');
     } finally {
       setLoading(false);
     }
@@ -148,15 +171,18 @@ export default function Home() {
           songs={songs}
           hasSearched={hasSearched}
           isPlayingId={previewPlayer.isPlaying ? previewPlayer.currentSong?.id ?? null : null}
-          onTogglePreview={previewPlayer.toggleSong}
+          onTogglePreview={(song) => {
+            pendingPreview.current = song.previewUrl && playingId !== song.id ? { song, query: resultQuery } : null;
+            previewPlayer.toggleSong(song);
+          }}
           isSaved={isLiked}
           isFavorite={isFavorite}
-          onViewLyrics={(song) => {
-            const destination = lyricDestination(song, lyrics);
-            if (destination.geniusUnavailable) {
-              setMessage('Sorry, Genius did not have a direct lyrics page for this song. We opened a Google lyric search instead.');
-            }
-            return openExternal(destination.url, 'Sorry, the lyrics page or search could not be opened.');
+          onViewLyrics={openLyricsSource}
+          onSaveLocation={async (song, place) => {
+            const savedSong = { id: song.id, title: song.title, artist: song.artist, artworkUrl: song.artworkUrl, lyricsUrl: song.lyricsUrl, previewUrl: song.previewUrl, listenUrl: song.listenUrl, ...(song.genre ? { genre: song.genre } : {}) };
+            if (place === undefined) await saveCurrent(savedSong);
+            else await saveManual(savedSong, place);
+            router.push(`/locations?songId=${encodeURIComponent(song.id)}` as Href);
           }}
           onListen={(song, platform) => openExternal(listeningUrl(song, platform), 'That music service could not be opened for this song.')}
           onToggleSaved={toggleSong}
@@ -174,16 +200,10 @@ export default function Home() {
             </Pressable>)}
           </View>
         </DisclosureSection>
-        <DisclosureSection title="Add a place memory (optional)" summary={memoryPlace || 'Save where or when you remember this song'}>
-          <Text allowFontScaling style={s.memoryHelper}>Save a place or moment with this lyric search, then open it in Maps from Recent searches.</Text>
-          <TextInput accessibilityLabel="Memory place or moment" allowFontScaling onChangeText={setMemoryPlace} placeholder="e.g. Walking in the park" placeholderTextColor="#AAA69C" style={s.memoryInput} value={memoryPlace} />
-        </DisclosureSection>
-        {recentSearches.length > 0 && <DisclosureSection title={`Recent searches (${recentSearches.length})`} summary="Reuse a lyric search or open its saved place in Maps">
+        {recentSearches.length > 0 && <DisclosureSection title={`Recent searches (${recentSearches.length})`} summary="Reuse or remove a lyric search">
           {recentSearches.map((query) => {
-            const memory = searchMemories.find((item) => item.query.toLocaleLowerCase() === query.toLocaleLowerCase());
             return <View key={query} style={s.recentRow}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Search again for ${query}`} onPress={() => { setLyrics(query); setMemoryPlace(memory?.place ?? ''); void search(query, memory?.place ?? ''); }} style={s.recentSearch}><Text style={s.searchGlyph}>⌕</Text><View style={s.recentCopy}><Text numberOfLines={1} style={s.recentText}>{query}</Text>{memory && <Text numberOfLines={1} style={s.memoryText}>⌖ {memory.place}{memory.song ? ` · ${memory.song.title}` : ''}</Text>}</View></Pressable>
-              {memory && <Pressable accessibilityRole="button" accessibilityLabel={`View ${memory.place} in Maps`} onPress={() => { const mapQuery = memory.coordinates ? `ll=${memory.coordinates.latitude},${memory.coordinates.longitude}&q=${encodeURIComponent(memory.place)}` : `q=${encodeURIComponent(memory.place)}`; void openExternal(`https://maps.apple.com/?${mapQuery}`, 'Maps could not be opened for this memory.'); }} style={s.mapButton}><Text style={s.mapLink}>Map</Text></Pressable>}
+              <Pressable accessibilityRole="button" accessibilityLabel={`Search again for ${query}`} onPress={() => { setLyrics(query); void search(query); }} style={s.recentSearch}><Text style={s.searchGlyph}>⌕</Text><View style={s.recentCopy}><Text numberOfLines={1} style={s.recentText}>{query}</Text></View></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Remove recent search ${query}`} onPress={() => deleteRecentSearch(query)} style={s.removeButton}><Text style={s.removeRecent}>×</Text></Pressable>
             </View>;
           })}

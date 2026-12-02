@@ -14,6 +14,7 @@ type SongResultsProps = {
   isSaved?: (songId: string) => boolean;
   isFavorite?: (songId: string) => boolean;
   onViewLyrics?: (song: SongResult) => void;
+  onSaveLocation?: (song: SongResult, place?: string) => Promise<void>;
   onListen?: (song: SongResult, platform: ListeningPlatform) => void;
   onToggleSaved?: (song: SongResult) => void;
   onToggleFavorite?: (song: SongResult) => void;
@@ -34,6 +35,7 @@ export function SongResults({
   isSaved = isNotSaved,
   isFavorite = isNotSaved,
   onViewLyrics = noAction,
+  onSaveLocation,
   onListen = noAction,
   onToggleSaved = noAction,
   onToggleFavorite = noAction,
@@ -68,6 +70,7 @@ export function SongResults({
         isFavorite={isFavorite(bestMatch.id)}
         onTogglePreview={() => onTogglePreview(bestMatch)}
         onViewLyrics={onViewLyrics}
+        onSaveLocation={onSaveLocation}
         onListen={onListen}
         onToggleSaved={onToggleSaved}
         onToggleFavorite={onToggleFavorite}
@@ -100,6 +103,7 @@ export function SongResults({
               isFavorite={isFavorite(song.id)}
               onTogglePreview={() => onTogglePreview(song)}
               onViewLyrics={onViewLyrics}
+              onSaveLocation={onSaveLocation}
               onListen={onListen}
               onToggleSaved={onToggleSaved}
               onToggleFavorite={onToggleFavorite}

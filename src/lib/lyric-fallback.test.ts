@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { parseLrclibLyrics } from './lyric-fallback';
 
@@ -9,4 +9,16 @@ describe('parseLrclibLyrics', () => {
       plainLyrics: 'Hello, it is me',
     });
   });
+});
+
+it('finds matching timed lyrics when the worker has no lyrics endpoint', async () => {
+  const { fetchSongLyrics } = await import('./lyric-fallback');
+  const fetcher = vi.fn<() => Promise<Response>>()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json([
+      { trackName: 'DTB Interlude', artistName: 'Another Artist', plainLyrics: 'Wrong song' },
+      { trackName: 'DTB Interlude', artistName: 'A Boogie Wit Da Hoodie', syncedLyrics: '[00:02.00]First line' },
+    ]));
+  const lyrics = await fetchSongLyrics('D.T.B. (Interlude)', 'A Boogie wit da Hoodie', 'https://worker.example', fetcher);
+  expect(lyrics.lines).toEqual([{ timeSeconds: 2, text: 'First line' }]);
 });

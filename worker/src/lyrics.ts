@@ -1,6 +1,12 @@
 import type { Fetcher } from './search';
 
 export type TimedLyricLine = { timeSeconds: number; text: string };
+type LrcRecord = { trackName?: string; artistName?: string; plainLyrics?: string | null; syncedLyrics?: string | null };
+const emptyLyrics = { lines: [] as TimedLyricLine[], plainLyrics: null as string | null };
+
+function normalize(value: string) {
+  return value.toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
 
 function parseLines(value: string | null | undefined): TimedLyricLine[] {
   if (!value) return [];
@@ -24,10 +30,30 @@ export async function lookupSyncedLyrics(title: string, artist: string, fetcher:
     url.searchParams.set('track_name', title);
     url.searchParams.set('artist_name', artist);
     const response = await fetcher(url, { headers: { 'User-Agent': 'LyricFinder/1.0 (https://github.com/kboakymensah/lyric-finder)' } });
-    if (!response.ok) return { lines: [], plainLyrics: null };
-    const body = await response.json() as { plainLyrics?: string | null; syncedLyrics?: string | null };
-    return { lines: parseLines(body.syncedLyrics), plainLyrics: body.plainLyrics?.trim() || null };
+    if (response.ok) {
+      const body = await response.json() as LrcRecord;
+      const lyrics = { lines: parseLines(body.syncedLyrics), plainLyrics: body.plainLyrics?.trim() || null };
+      if (lyrics.lines.length || lyrics.plainLyrics) return lyrics;
+    }
   } catch {
-    return { lines: [], plainLyrics: null };
+    // Continue to metadata search if exact lookup is unavailable.
+  }
+
+  try {
+    // LRCLIB's exact endpoint can miss alternate releases. Search metadata,
+    // then only accept the same song and artist to avoid showing wrong lyrics.
+    const searchUrl = new URL('https://lrclib.net/api/search');
+    searchUrl.searchParams.set('q', `${title} ${artist}`);
+    const searchResponse = await fetcher(searchUrl, { headers: { 'User-Agent': 'LyricFinder/1.0 (https://github.com/kboakymensah/lyric-finder)' } });
+    if (!searchResponse.ok) return emptyLyrics;
+    const candidates = await searchResponse.json() as LrcRecord[];
+    const candidate = (Array.isArray(candidates) ? candidates : []).find((record) =>
+      typeof record.trackName === 'string' && typeof record.artistName === 'string' &&
+      normalize(record.trackName) === normalize(title) && normalize(record.artistName) === normalize(artist) &&
+      (Boolean(record.syncedLyrics?.trim()) || Boolean(record.plainLyrics?.trim())),
+    );
+    return candidate ? { lines: parseLines(candidate.syncedLyrics), plainLyrics: candidate.plainLyrics?.trim() || null } : emptyLyrics;
+  } catch {
+    return emptyLyrics;
   }
 }

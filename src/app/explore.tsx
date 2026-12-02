@@ -1,24 +1,25 @@
 import { Image } from 'expo-image';
-import { Link, router, type Href } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Link, router, useFocusEffect, type Href } from 'expo-router';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useLibrary } from '../contexts/library-context';
 import { usePreviewPlayer } from '../contexts/preview-player-context';
 import { useSongDetails } from '../contexts/song-details-context';
+import { useSongLocations } from '../contexts/song-locations-context';
 import { screenContentBottomInset } from '../components/music-ui';
 import type { Playlist } from '../lib/library';
 import type { SavedSong } from '../types/song';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { filterSearchHistory, groupHistoryByMonth, historyFacets, parseSearchHistory, sortSearchHistory, type SearchHistoryCategory, type SearchHistorySortBy, type SearchHistoryEntry } from '../lib/search-history';
+import { filterSearchHistory, groupHistoryByMonth, historyFacets, parseSearchHistory, SEARCH_HISTORY_STORAGE_KEY, sortSearchHistory, type SearchHistoryCategory, type SearchHistorySortBy, type SearchHistoryEntry } from '../lib/search-history';
 
 type LibraryView = 'home' | 'liked' | 'favorites' | 'playlists' | 'playlist' | 'history';
-const SEARCH_HISTORY_STORAGE_KEY = '@lyric-finder/search-history-v1';
 
 export const libraryCollectionDefinitions = [
   { id: 'liked' as const, title: 'Liked Songs', subtitle: 'Every song you saved from a lyric search.', emptyMessage: 'Save a song from your search results to start your library.' },
   { id: 'favorites' as const, title: 'Favorites', subtitle: 'The songs you marked with a star.', emptyMessage: 'Tap the star on a liked song to add it to Favorites.' },
   { id: 'playlists' as const, title: 'Playlists', subtitle: 'Collections you made from your finds.', emptyMessage: 'Create a playlist to organize songs from your search results.' },
+  { id: 'locations' as const, title: 'Saved Locations', subtitle: 'Places connected to songs you discovered.', emptyMessage: 'Save a location from a song result to find it here.' },
 ] as const;
 
 const toToggleableSong = (song: SavedSong) => ({ ...song, lyricSnippet: null, matchScore: 0 });
@@ -51,10 +52,17 @@ export function LibraryScreen({ initialView = 'home' }: { initialView?: LibraryV
   const { addToPlaylist, create, data, error, isFavorite, removeFromPlaylist, removePlaylist, renamePlaylist, status, toggleFavorite } = useLibrary();
   const player = usePreviewPlayer();
   const { openSong } = useSongDetails();
+  const { locations } = useSongLocations();
   const favorites = data.likedSongs.filter((song) => data.favoriteSongIds.includes(song.id));
   const playlist = data.playlists.find((item) => item.id === selectedPlaylistId) ?? null;
 
-  useEffect(() => { void AsyncStorage.getItem(SEARCH_HISTORY_STORAGE_KEY).then((stored) => setSearchHistory(stored ? parseSearchHistory(stored) : [])).catch(() => setSearchHistory([])); }, []);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void AsyncStorage.getItem(SEARCH_HISTORY_STORAGE_KEY)
+      .then((stored) => { if (active) setSearchHistory(stored ? parseSearchHistory(stored) : []); })
+      .catch(() => { if (active) setSearchHistory([]); });
+    return () => { active = false; };
+  }, []));
 
   useEffect(() => {
     if (player.libraryQueueSource === 'liked') player.refreshLibraryQueue(data.likedSongs);
@@ -73,7 +81,7 @@ export function LibraryScreen({ initialView = 'home' }: { initialView?: LibraryV
   function backToLibrary() { setSelectedPlaylistId(null); setView('home'); }
   function viewSong(song: SavedSong) { openSong(toToggleableSong(song)); router.push('/song' as Href); }
   const title = view === 'liked' ? 'Liked Songs' : view === 'favorites' ? 'Favorites' : view === 'playlists' ? 'Playlists' : view === 'playlist' ? playlist?.name ?? 'Playlist' : view === 'history' ? 'Search History' : 'My Library';
-  const kicker = view === 'liked' ? 'YOUR SAVED FINDS' : view === 'favorites' ? 'SONGS YOU LOVE' : view === 'playlists' ? 'MADE FOR YOUR FINDS' : view === 'playlist' ? 'YOUR PLAYLIST' : view === 'history' ? 'EVERY SONG YOU FOUND' : 'YOUR COLLECTION';
+  const kicker = view === 'liked' ? 'YOUR SAVED FINDS' : view === 'favorites' ? 'SONGS YOU LOVE' : view === 'playlists' ? 'MADE FOR YOUR FINDS' : view === 'playlist' ? 'YOUR PLAYLIST' : view === 'history' ? 'SONGS YOU PREVIEWED' : 'YOUR COLLECTION';
   const visibleHistory = groupHistoryByMonth(sortSearchHistory(filterSearchHistory(searchHistory, historyCategory, historyFacet), historySort, historyAscending ? 'ascending' : 'descending'));
 
   return <SafeAreaView style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -84,15 +92,15 @@ export function LibraryScreen({ initialView = 'home' }: { initialView?: LibraryV
     {view === 'home' && <>
       {player.recentlyPlayed[0] && <Pressable accessibilityRole="button" accessibilityLabel={`Open recently found ${player.recentlyPlayed[0].title}`} onPress={() => viewSong(player.recentlyPlayed[0])} style={styles.featureCard}><View style={styles.featureCopy}><Text style={styles.sectionLabel}>QUICK RETURN</Text><Text style={styles.featureTitle}>Recently found</Text><Text style={styles.featureMessage}>Jump back into a song you uncovered with a lyric search.</Text><Text style={styles.featureLink}>View song  ›</Text></View>{player.recentlyPlayed[0].artworkUrl ? <Image source={{ uri: player.recentlyPlayed[0].artworkUrl }} style={styles.featureArtwork} /> : <View style={[styles.featureArtwork, styles.artworkFallback]}><Text style={styles.note}>♫</Text></View>}</Pressable>}
       {player.recentlyPlayed.length > 0 && <View style={styles.section}><Text style={styles.heading}>Recently played</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentStrip}>{player.recentlyPlayed.slice(0, 6).map((song) => <Pressable key={song.id} accessibilityRole="button" accessibilityLabel={`Play ${song.title} again`} onPress={() => player.startSong(toToggleableSong(song))} style={styles.recentCard}>{song.artworkUrl ? <Image source={{ uri: song.artworkUrl }} style={styles.recentArtwork} /> : <View style={[styles.recentArtwork, styles.artworkFallback]}><Text style={styles.note}>♫</Text></View>}<Text numberOfLines={1} style={styles.recentTitle}>{song.title}</Text><Text numberOfLines={1} style={styles.recentArtist}>{song.artist}</Text></Pressable>)}</ScrollView></View>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Open Search History" onPress={() => setView('history')} style={styles.collectionRow}><View style={styles.collectionIcon}><Text style={styles.collectionGlyph}>◷</Text></View><View style={styles.collectionCopy}><Text style={styles.collectionTitle}>Search History</Text><Text style={styles.collectionSubtitle}>Songs you found, grouped by month</Text></View><Text style={styles.count}>{searchHistory.length}</Text><Text style={styles.chevron}>›</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open Search History" onPress={() => setView('history')} style={styles.collectionRow}><View style={styles.collectionIcon}><Text style={styles.collectionGlyph}>◷</Text></View><View style={styles.collectionCopy}><Text style={styles.collectionTitle}>Search History</Text><Text style={styles.collectionSubtitle}>Songs you previewed, grouped by month</Text></View><Text style={styles.count}>{searchHistory.length}</Text><Text style={styles.chevron}>›</Text></Pressable>
       {data.likedSongs.length > 0 && <View style={styles.section}><Text style={styles.heading}>Saved songs</Text>{data.likedSongs.slice(0, 3).map((song) => <SongRow key={song.id} song={song} favorite={isFavorite(song.id)} onFavorite={() => toggleFavorite(toToggleableSong(song))} onPlay={() => player.startSong(toToggleableSong(song))} onOpen={() => viewSong(song)} />)}</View>}
-      <View style={styles.collectionList}>{libraryCollectionDefinitions.map((collection) => { const count = collection.id === 'liked' ? data.likedSongs.length : collection.id === 'favorites' ? favorites.length : data.playlists.length; return <Pressable key={collection.id} accessibilityRole="button" accessibilityLabel={`Open ${collection.title}`} onPress={() => setView(collection.id)} style={styles.collectionRow}><View style={styles.collectionIcon}><Text style={styles.collectionGlyph}>{collection.id === 'liked' ? '♪' : collection.id === 'favorites' ? '♥' : '≡'}</Text></View><View style={styles.collectionCopy}><Text style={styles.collectionTitle}>{collection.title}</Text><Text style={styles.collectionSubtitle}>{collection.subtitle}</Text></View><Text style={styles.count}>{count}</Text><Text style={styles.chevron}>›</Text></Pressable>; })}</View>
+      <View style={styles.collectionList}>{libraryCollectionDefinitions.map((collection) => { const count = collection.id === 'liked' ? data.likedSongs.length : collection.id === 'favorites' ? favorites.length : collection.id === 'playlists' ? data.playlists.length : locations.length; return <Pressable key={collection.id} accessibilityRole="button" accessibilityLabel={`Open ${collection.title}`} onPress={() => collection.id === 'locations' ? router.push('/locations' as Href) : setView(collection.id)} style={styles.collectionRow}><View style={styles.collectionIcon}><Text style={styles.collectionGlyph}>{collection.id === 'liked' ? '♪' : collection.id === 'favorites' ? '♥' : collection.id === 'playlists' ? '≡' : '⌖'}</Text></View><View style={styles.collectionCopy}><Text style={styles.collectionTitle}>{collection.title}</Text><Text style={styles.collectionSubtitle}>{collection.subtitle}</Text></View><Text style={styles.count}>{count}</Text><Text style={styles.chevron}>›</Text></Pressable>; })}</View>
     </>}
 
     {view === 'history' && <>
       <View style={styles.historyToolbar}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.historyChips}>{(['songs', 'artists', 'genres', 'cities'] as SearchHistoryCategory[]).map((category) => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: historyCategory === category }} onPress={() => { setHistoryCategory(category); setHistoryFacet(null); }} style={[styles.historyChip, historyCategory === category && styles.historyChipActive]}><Text style={[styles.historyChipText, historyCategory === category && styles.historyChipTextActive]}>{category[0].toUpperCase() + category.slice(1)}</Text></Pressable>)}</ScrollView><Pressable accessibilityRole="button" accessibilityLabel="Sort search history" onPress={() => setSortOpen(true)} style={styles.sortButton}><Text style={styles.sortButtonText}>↕ Sort</Text></Pressable></View>
       {historyCategory !== 'songs' && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.historyChips}><Pressable accessibilityRole="button" onPress={() => setHistoryFacet(null)} style={[styles.historyChip, !historyFacet && styles.historyChipActive]}><Text style={[styles.historyChipText, !historyFacet && styles.historyChipTextActive]}>All</Text></Pressable>{historyFacets(searchHistory, historyCategory).map((facet) => <Pressable key={facet} accessibilityRole="button" onPress={() => setHistoryFacet(facet)} style={[styles.historyChip, historyFacet === facet && styles.historyChipActive]}><Text style={[styles.historyChipText, historyFacet === facet && styles.historyChipTextActive]}>{facet}</Text></Pressable>)}</ScrollView>}
-      {searchHistory.length === 0 ? <Text style={styles.empty}>Songs you find with lyric search will appear here with the date you found them.</Text> : visibleHistory.map((group) => <View key={group.title} style={styles.section}><Text style={styles.heading}>{group.title}</Text>{group.entries.map(({ id, foundAt, query, city, song }) => <SongRow key={id} song={song} onPlay={() => player.startSong(toToggleableSong(song))} onOpen={() => viewSong(song)} trailing={<View style={styles.historyMeta}><Text style={styles.historyDate}>{new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(foundAt))}</Text><Text numberOfLines={1} style={styles.historyQuery}>“{query}”{city ? ` · ${city}` : ''}</Text></View>} />)}</View>)}
+      {searchHistory.length === 0 ? <Text style={styles.empty}>Play a 30-second preview from a search result to add it here.</Text> : visibleHistory.map((group) => <View key={group.title} style={styles.section}><Text style={styles.heading}>{group.title}</Text>{group.entries.map(({ id, foundAt, query, city, song }) => <SongRow key={id} song={song} onPlay={() => player.startSong(toToggleableSong(song))} onOpen={() => viewSong(song)} trailing={<View style={styles.historyMeta}><Text style={styles.historyDate}>{new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(foundAt))}</Text><Text numberOfLines={1} style={styles.historyQuery}>“{query}”{city ? ` · ${city}` : ''}</Text></View>} />)}</View>)}
       <Modal animationType="fade" transparent visible={sortOpen} onRequestClose={() => setSortOpen(false)}><Pressable style={styles.modalBackdrop} onPress={() => setSortOpen(false)}><View style={styles.sortSheet}><Text style={styles.modalTitle}>Sort search history</Text>{([['date', 'Date Found'], ['title', 'Song Title'], ['artist', 'Artist Name']] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: historySort === key }} onPress={() => setHistorySort(key)} style={styles.sortOption}><Text style={styles.sortOptionText}>{historySort === key ? '✓  ' : '　'}{label}</Text></Pressable>)}<View style={styles.sortDivider} />{[[false, 'Newest First'], [true, 'Oldest First']].map(([ascending, label]) => <Pressable key={label as string} accessibilityRole="button" onPress={() => { setHistoryAscending(ascending as boolean); setSortOpen(false); }} style={styles.sortOption}><Text style={styles.sortOptionText}>{historyAscending === ascending ? '✓  ' : '　'}{label}</Text></Pressable>)}</View></Pressable></Modal>
     </>}
 

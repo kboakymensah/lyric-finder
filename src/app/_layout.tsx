@@ -6,19 +6,22 @@ import { PreviewPlayerSurface } from '../components/preview-player-surface';
 import { LibraryProvider } from '../contexts/library-context';
 import { PreviewPlayerProvider } from '../contexts/preview-player-context';
 import { SongDetailsProvider } from '../contexts/song-details-context';
+import { SongLocationsProvider } from '../contexts/song-locations-context';
 
 export default function RootLayout() {
   return (
     <LibraryProvider>
-      <SongDetailsProvider>
-        <PreviewPlayerProvider>
-          <View style={{ flex: 1 }}>
-            <Stack screenOptions={{ headerShown: false }} />
-            <PreviewPlayerSurface />
-            <AppBottomNav />
-          </View>
-        </PreviewPlayerProvider>
-      </SongDetailsProvider>
+      <SongLocationsProvider>
+        <SongDetailsProvider>
+          <PreviewPlayerProvider>
+            <View style={{ flex: 1 }}>
+              <Stack screenOptions={{ headerShown: false }} />
+              <PreviewPlayerSurface />
+              <AppBottomNav />
+            </View>
+          </PreviewPlayerProvider>
+        </SongDetailsProvider>
+      </SongLocationsProvider>
     </LibraryProvider>
   );
 }

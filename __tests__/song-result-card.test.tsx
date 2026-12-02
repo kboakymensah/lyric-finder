@@ -18,6 +18,7 @@ vi.mock('react-native', () => ({
   ScrollView: 'ScrollView',
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: 'Text',
+  TextInput: 'TextInput',
   View: 'View',
 }));
 

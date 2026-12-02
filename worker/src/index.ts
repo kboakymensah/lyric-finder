@@ -1,9 +1,18 @@
 import { Hono } from 'hono';
+import { cors } from 'hono/cors';
 import { lookupSyncedLyrics } from './lyrics';
 import { searchSongs } from './search';
 
 type Bindings = { GENIUS_ACCESS_TOKEN?: string };
 const app = new Hono<{ Bindings: Bindings }>();
+// The Expo web build sends JSON POSTs cross-origin. Handle the browser's
+// OPTIONS preflight before it reaches the API routes.
+app.use('*', cors({
+  origin: '*',
+  allowMethods: ['GET', 'POST', 'OPTIONS'],
+  allowHeaders: ['Content-Type'],
+}));
+
 app.post('/lyrics', async (c) => {
   const body: { title?: string; artist?: string } = await c.req.json<{ title?: string; artist?: string }>().catch(() => ({}));
   const title = body.title?.trim() ?? '';

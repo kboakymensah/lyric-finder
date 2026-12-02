@@ -5,12 +5,13 @@ import { bottomNavigationTabTargetHeight } from '../lib/bottom-navigation-scroll
 import { bottomNavigationItemWidth } from '../lib/bottom-navigation-scroll';
 
 describe('main navigation', () => {
-  it('keeps the four primary destinations available from every main screen', () => {
+  it('keeps the five primary destinations available from every main screen', () => {
     expect(mainNavigationItems).toEqual([
       { id: 'search', label: 'Search', href: '/' },
       { id: 'library', label: 'My Library', href: '/explore' },
       { id: 'favorites', label: 'Favorites', href: '/favorites' },
       { id: 'playlists', label: 'Playlists', href: '/playlists' },
+      { id: 'locations', label: 'Locations', href: '/locations' },
     ]);
   });
 
@@ -18,7 +19,7 @@ describe('main navigation', () => {
     expect(bottomNavigationTabTargetHeight).toBe(52);
   });
 
-  it('gives each of the four tabs the same quarter-width slot', () => {
-    expect(bottomNavigationItemWidth).toBe('25%');
+  it('gives each of the five tabs the same width', () => {
+    expect(bottomNavigationItemWidth).toBe('20%');
   });
 });

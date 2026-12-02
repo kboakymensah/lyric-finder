@@ -12,6 +12,8 @@ export type SearchHistoryCategory = 'songs' | 'artists' | 'genres' | 'cities';
 export type SearchHistorySortBy = 'date' | 'title' | 'artist';
 export type SearchHistorySortDirection = 'ascending' | 'descending';
 
+export const SEARCH_HISTORY_STORAGE_KEY = '@lyric-finder/preview-search-history-v1';
+
 const MAX_SEARCH_HISTORY = 500;
 
 function validSong(value: unknown): value is SavedSong {

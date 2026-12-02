@@ -16,6 +16,8 @@ vi.mock('../contexts/library-context', () => ({ useLibrary: vi.fn() }));
 vi.mock('../contexts/preview-player-context', () => ({ usePreviewPlayer: vi.fn() }));
 vi.mock('../contexts/song-details-context', () => ({ useSongDetails: vi.fn() }));
 
+vi.mock('../contexts/song-locations-context', () => ({ useSongLocations: vi.fn() }));
+
 import { libraryCollectionDefinitions, playlistArtworkUrl } from '../app/explore';
 
 describe('library collection navigation', () => {
@@ -24,6 +26,7 @@ describe('library collection navigation', () => {
       'Liked Songs',
       'Favorites',
       'Playlists',
+      'Saved Locations',
     ]);
   });
 
@@ -32,6 +35,7 @@ describe('library collection navigation', () => {
       'Save a song from your search results to start your library.',
       'Tap the star on a liked song to add it to Favorites.',
       'Create a playlist to organize songs from your search results.',
+      'Save a location from a song result to find it here.',
     ]);
   });
 

@@ -15,18 +15,13 @@ const icons: Record<MainNavigationId, string> = {
   library: '▣',
   favorites: '♡',
   playlists: '☷',
+  locations: '⌖',
 };
 
 export function AppBottomNav() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const activeId: MainNavigationId = pathname === '/'
-    ? 'search'
-    : pathname === '/favorites'
-      ? 'favorites'
-      : pathname === '/playlists'
-        ? 'playlists'
-        : 'library';
+  const activeId = mainNavigationItems.find((item) => item.href === pathname)?.id ?? 'library';
 
   return <View pointerEvents="box-none" style={[styles.surface, persistentNavigationSurfaceStyle]}>
     <View style={[styles.bar, { minHeight: bottomNavigationMinimumHeight + insets.bottom, paddingBottom: Math.max(insets.bottom, 10) }]}>
