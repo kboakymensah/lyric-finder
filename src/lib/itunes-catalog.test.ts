@@ -71,3 +71,13 @@ it('looks past a failed preview URL and an unrelated track when recovering audio
   ] }));
   await expect(resolvePreviewUrl(song, failed, fetcher)).resolves.toBe(fresh);
 });
+
+it('refreshes a saved Apple Music track by its track ID before searching by name', async () => {
+  const { resolvePreviewUrl } = await import('./itunes-catalog');
+  const fresh = 'https://audio.example/refreshed.m4a';
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    if (!String(input).includes('/lookup?id=1440829630')) return Response.json({ results: [] });
+    return Response.json({ results: [{ trackId: 1440829630, trackName: song.title, artistName: song.artist, previewUrl: fresh }] });
+  });
+  await expect(resolvePreviewUrl({ ...song, listenUrl: 'https://music.apple.com/us/album/example/1440829462?i=1440829630' }, null, fetcher)).resolves.toBe(fresh);
+});

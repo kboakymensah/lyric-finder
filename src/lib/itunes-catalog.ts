@@ -2,6 +2,7 @@ import { fetchWithTimeout } from '../../lib/request';
 import type { SavedSong, SongResult } from '../types/song';
 
 type CatalogTrack = {
+  trackId?: number;
   trackName?: string;
   artistName?: string;
   artworkUrl100?: string;
@@ -49,13 +50,38 @@ async function matchingAppleTracks(song: Pick<SavedSong, 'title' | 'artist'>, fe
 }
 
 export async function resolvePreviewUrl(
-  song: Pick<SavedSong, 'title' | 'artist'>,
+  song: Pick<SavedSong, 'title' | 'artist'> & { listenUrl?: string },
   failedUrl: string | null,
   fetcher: CatalogFetcher = fetch,
 ): Promise<string | null> {
   const usable = (url?: string) => typeof url === 'string' && url.startsWith('https://') && url !== failedUrl;
   const recordingTitle = (title: string) => normalizeText(title.replace(/\s*\((?:feat\.?|ft\.?|featuring)\s+[^)]*\)/gi, '')).replace(/ /g, '');
   const sameRecording = (title: string) => recordingTitle(title) === recordingTitle(song.title);
+  const matches = (title?: string, artist?: string) =>
+    Boolean(title && artist && sameRecording(title) && isCompatibleArtist(artist, song.artist));
+  const savedLink = song.listenUrl ?? '';
+  const appleId = /^(?:https:\/\/)(?:music|itunes)\.apple\.com\/[^?#]+\?[^#]*?\bi=(\d+)(?:[&#]|$)/i.exec(savedLink)?.[1] ??
+    /^https:\/\/(?:music|itunes)\.apple\.com\/[^/?#]+\/song\/[^/?#]+\/(\d+)(?:[/?#]|$)/i.exec(savedLink)?.[1];
+  const deezerId = /^https:\/\/(?:www\.)?deezer\.com\/(?:[a-z]{2}\/)?track\/(\d+)(?:[/?#]|$)/i.exec(savedLink)?.[1];
+
+  if (appleId || deezerId) {
+    try {
+      const country = /apple\.com\/([a-z]{2})\//i.exec(savedLink)?.[1];
+      const endpoint = appleId
+        ? `https://itunes.apple.com/lookup?id=${appleId}${country ? `&country=${country}` : ''}`
+        : `https://api.deezer.com/track/${deezerId}`;
+      const response = await fetchWithTimeout(endpoint, {}, 3500, fetcher);
+      if (response.ok) {
+        const body = await response.json();
+        const exact = appleId
+          ? (body as CatalogResponse).results?.find((track) => track.trackId === Number(appleId) && matches(track.trackName, track.artistName))?.previewUrl
+          : Number(body.id) === Number(deezerId) && matches(body.title, body.artist?.name) ? body.preview as string | undefined : undefined;
+        if (exact && usable(exact)) return exact;
+      }
+    } catch {
+      // A saved catalog ID may have been delisted. Try title and artist below.
+    }
+  }
   const apple = await matchingAppleTracks(song, fetcher).catch(() => []);
   const preview = apple.find((track) => track.trackName && sameRecording(track.trackName) && usable(track.previewUrl))?.previewUrl;
   if (preview) return preview;

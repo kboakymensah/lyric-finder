@@ -28,6 +28,7 @@ export function PreviewPlayerSurface() {
         <Pressable accessibilityRole="button" accessibilityLabel={player.isPlaying ? 'Pause preview' : 'Play preview'} onPress={player.toggle} style={styles.miniControl}><Text style={styles.miniIcon}>{player.isPlaying ? 'Ⅱ' : '▶'}</Text></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Next preview" disabled={!player.canNext} onPress={player.next} style={[styles.miniControl, !player.canNext && styles.disabled]}><Text style={styles.miniIcon}>⏭</Text></Pressable>
       </View>}
+      {!!player.message && !isOpen && <Text accessibilityLiveRegion="polite" style={styles.status}>{player.message}</Text>}
       <PlaylistPreviewPlayer
         visible={isOpen}
         onClose={() => setIsOpen(false)}
@@ -46,6 +47,8 @@ export function PreviewPlayerSurface() {
         lyricLines={player.lyricLines}
         plainLyrics={player.plainLyrics}
         lyricLoading={player.lyricLoading}
+        lyricOffset={player.lyricOffset}
+        onLyricOffsetChange={player.setLyricOffset}
         lyricMessage={player.lyricMessage}
         message={player.message}
         onNext={player.next}
@@ -63,6 +66,7 @@ export function PreviewPlayerSurface() {
 }
 
 const styles = StyleSheet.create({
+  status: { backgroundColor: '#25231C', color: '#FFF7DF', padding: 10, borderRadius: 10 },
   surface: { left: 12, position: 'absolute', right: 12 },
   miniPlayer: { alignItems: 'center', backgroundColor: '#25231C', borderColor: '#F7C948', borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 6, padding: 9 },
   songButton: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 10 },

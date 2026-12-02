@@ -6,6 +6,7 @@ import { useLibrary } from '../contexts/library-context';
 import { usePreviewPlayer } from '../contexts/preview-player-context';
 import { useSongDetails } from '../contexts/song-details-context';
 import { useSongLyrics } from '../lib/use-song-lyrics';
+import { SyncedLyrics } from '../components/synced-lyrics';
 import { screenContentBottomInset } from '../components/music-ui';
 import type { SongResult } from '../types/song';
 
@@ -19,6 +20,8 @@ export default function SongScreen() {
 
   if (!song || !result) return <SafeAreaView style={styles.screen}><View style={styles.unavailable}><Text style={styles.unavailableTitle}>Song unavailable</Text><Text style={styles.unavailableMessage}>Return to search and choose a real song result to view its details.</Text><Pressable accessibilityRole="button" accessibilityLabel="Return to Search" onPress={() => router.replace('/')} style={styles.goldButton}><Text style={styles.goldText}>Return to Search</Text></Pressable></View></SafeAreaView>;
 
+  const selectedInPlayer = player.currentSong?.id === song.id;
+  const isPlaying = selectedInPlayer && player.isPlaying;
   const goBack = () => { clearSong(); router.back(); };
   const openLyrics = () => { if (song.lyricsUrl) void Linking.openURL(song.lyricsUrl); };
 
@@ -27,9 +30,17 @@ export default function SongScreen() {
     <View style={styles.hero}>{song.artworkUrl ? <Image source={{ uri: song.artworkUrl }} style={styles.artwork} accessibilityLabel={`${song.title} artwork`} /> : <View style={[styles.artwork, styles.artworkFallback]}><Text style={styles.note}>♫</Text></View>}<View style={styles.copy}><Text style={styles.eyebrow}>SONG DETAILS</Text><Text style={styles.title}>{song.title}</Text><Text style={styles.artist}>{song.artist}</Text></View></View>
     <View style={styles.actions}><Pressable accessibilityRole="button" accessibilityLabel="Toggle Favorite" onPress={() => library.toggleFavorite(result)} style={styles.outlineAction}><Text style={styles.actionText}>{library.isFavorite(song.id) ? '♥  Favorited' : '♡  Favorite'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Toggle Saved" onPress={() => library.toggleSong(result)} style={[styles.outlineAction, library.isLiked(song.id) && styles.selectedAction]}><Text style={styles.actionText}>{library.isLiked(song.id) ? '✓  Saved' : '+  Save'}</Text></Pressable></View>
     <View style={styles.playlistPanel}><Text style={styles.sectionTitle}>Add to playlist</Text>{library.data.playlists.length === 0 ? <Text style={styles.muted}>Create a playlist from the Playlists tab first.</Text> : library.data.playlists.map((playlist) => <Pressable key={playlist.id} accessibilityRole="button" accessibilityLabel={`Add to ${playlist.name}`} onPress={() => library.addToPlaylist(playlist.id, result)}><Text style={styles.playlistName}>+  {playlist.name}</Text></Pressable>)}</View>
+    <Pressable accessibilityRole="button" accessibilityLabel={isPlaying ? 'Pause preview' : 'Play 30-second preview'}
+      onPress={() => player.toggleSong(result)} style={styles.goldButton}>
+      <Text style={styles.goldText}>{isPlaying ? 'Ⅱ  Pause preview' : '▶  Play 30-second preview'}</Text>
+    </Pressable>
     <View style={styles.lyricsPanel}>
       <Text style={styles.sectionTitle}>Lyrics</Text>
-      {lyrics.text ? <Text selectable style={styles.lyrics}>{lyrics.text}</Text> : <>
+      {selectedInPlayer && player.lyricLines.length > 0 ? (
+        <SyncedLyrics expanded lines={player.lyricLines} currentSeconds={player.currentSeconds}
+          offsetSeconds={player.lyricOffset} onAlign={(seconds) => player.setLyricOffset(seconds - player.currentSeconds)}
+          isLoading={false} message={null} />
+      ) : lyrics.text ? <Text selectable style={styles.lyrics}>{lyrics.text}</Text> : <>
         <Text accessibilityLiveRegion="polite" style={styles.muted}>
           {!lyrics.lookup ? 'Looking up lyrics…' : lyrics.lookup.error ? 'Could not load lyrics.' : 'Full lyrics are unavailable for this track.'}
         </Text>
@@ -38,7 +49,7 @@ export default function SongScreen() {
       </>}
       {song.lyricsUrl && lyrics.lookup && !lyrics.text && <Pressable accessibilityRole="button" onPress={openLyrics}><Text style={styles.source}>Open lyrics source ›</Text></Pressable>}
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel="Play 30-second preview" onPress={() => player.startSong(result)} style={styles.goldButton}><Text style={styles.goldText}>▶  Play 30-second preview</Text></Pressable>
+
   </ScrollView></SafeAreaView>;
 }
 

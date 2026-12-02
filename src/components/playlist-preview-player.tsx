@@ -30,6 +30,8 @@ type PlaylistPreviewPlayerProps = {
   lyricLines?: TimedLyricLine[];
   plainLyrics?: string | null;
   lyricLoading?: boolean;
+  lyricOffset?: number;
+  onLyricOffsetChange?: (seconds: number) => void;
   lyricMessage?: string | null;
   currentSeconds?: number;
   relatedSongs?: SongResult[];
@@ -67,6 +69,8 @@ export function PlaylistPreviewPlayer({
   lyricLines = [],
   plainLyrics = null,
   lyricLoading = false,
+  lyricOffset = 0,
+  onLyricOffsetChange = () => {},
   lyricMessage = null,
   relatedSongs = [],
   relatedLoading = false,
@@ -75,12 +79,6 @@ export function PlaylistPreviewPlayer({
   onToggleFavorite = () => {},
 }: PlaylistPreviewPlayerProps) {
   const [lyricsOpen, setLyricsOpen] = useState(false);
-  const [lyricOffsets, setLyricOffsets] = useState<Record<string, number>>({});
-  const clipId = currentSong ? `${currentSong.id}:${currentSong.previewUrl ?? ""}` : null;
-  const lyricOffset = clipId ? lyricOffsets[clipId] ?? 0 : 0;
-  function setLyricOffset(offset: number) {
-    if (clipId) setLyricOffsets((existing) => ({ ...existing, [clipId]: offset }));
-  }
   const duration = Math.max(1, durationSeconds || 30);
   const elapsed = Math.min(Math.max(currentSeconds, 0), duration);
   if (!currentSong && !message) return null;
@@ -99,7 +97,7 @@ export function PlaylistPreviewPlayer({
               <View style={styles.songDetails}><Text numberOfLines={2} style={styles.title}>{currentSong.title}</Text><Text numberOfLines={1} style={styles.artist}>{currentSong.artist}</Text></View>
               <Pressable accessibilityRole="button" accessibilityLabel={isFavorite ? `Remove ${currentSong.title} from favorites` : `Add ${currentSong.title} to favorites`} onPress={() => onToggleFavorite({ ...currentSong, lyricSnippet: null, matchScore: 0 })} style={[styles.starButton, isFavorite && styles.starActive]}><Text style={[styles.star, isFavorite && styles.starFilled]}>{isFavorite ? '★' : '☆'}</Text></Pressable>
             </View>
-            <View style={styles.inlineLyrics}><View style={styles.lyricsHeadingRow}><Text style={styles.lyricsHeading}>LYRICS</Text>{lyricLines.length > 0 && <View style={styles.syncControls}><Text style={styles.syncLabel}>Sync {lyricOffset > 0 ? '+' : ''}{lyricOffset.toFixed(1)}s</Text><Pressable accessibilityRole="button" accessibilityLabel="Move lyrics earlier" onPress={() => setLyricOffset(lyricOffset + 0.5)}><Text style={styles.syncAction}>−</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Move lyrics later" onPress={() => setLyricOffset(lyricOffset - 0.5)}><Text style={styles.syncAction}>＋</Text></Pressable></View>}</View><SyncedLyrics lines={lyricLines} plainLyrics={plainLyrics} currentSeconds={elapsed} offsetSeconds={lyricOffset} isLoading={lyricLoading} message={lyricMessage} /></View>
+            <View style={styles.inlineLyrics}><View style={styles.lyricsHeadingRow}><Text style={styles.lyricsHeading}>LYRICS</Text>{lyricLines.length > 0 && <View style={styles.syncControls}><Text style={styles.syncLabel}>Sync {lyricOffset > 0 ? '+' : ''}{lyricOffset.toFixed(1)}s</Text><Pressable accessibilityRole="button" accessibilityLabel="Move lyrics earlier" onPress={() => onLyricOffsetChange(lyricOffset + 0.5)}><Text style={styles.syncAction}>−</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Move lyrics later" onPress={() => onLyricOffsetChange(lyricOffset - 0.5)}><Text style={styles.syncAction}>＋</Text></Pressable></View>}</View><SyncedLyrics lines={lyricLines} plainLyrics={plainLyrics} currentSeconds={elapsed} offsetSeconds={lyricOffset} isLoading={lyricLoading} message={lyricMessage} /></View>
             <Pressable accessibilityRole="button" accessibilityLabel="Open full lyrics" onPress={() => setLyricsOpen(true)} style={styles.lyricsButton}><Text style={styles.lyricsButtonText}>Lyrics ↑</Text></Pressable>
             {elapsed >= 5 && <View style={styles.relatedSection}><Text style={styles.relatedHeading}>MORE LIKE THIS</Text>{relatedLoading ? <Text style={styles.relatedMuted}>Finding related preview songs…</Text> : relatedSongs.length === 0 ? <Text style={styles.relatedMuted}>No related previews available yet.</Text> : relatedSongs.map((song) => <Pressable key={song.id} accessibilityRole="button" accessibilityLabel={`Play related preview ${song.title}`} onPress={() => onPlayRelated(song)} style={styles.relatedSong}><View><Text style={styles.relatedTitle}>{song.title}</Text><Text style={styles.relatedArtist}>{song.artist}</Text></View><Text style={styles.relatedPlay}>▶</Text></Pressable>)}</View>}
           </ScrollView>}
@@ -127,7 +125,7 @@ export function PlaylistPreviewPlayer({
               <ScrollView contentContainerStyle={styles.lyricsContent} showsVerticalScrollIndicator>
                 <Text style={styles.lyricsTitle}>{currentSong?.title}</Text>
                 <Text style={styles.lyricsArtist}>{currentSong?.artist}</Text>
-                <SyncedLyrics expanded onAlign={(seconds) => setLyricOffset(seconds - elapsed)} lines={lyricLines} plainLyrics={plainLyrics} currentSeconds={elapsed} offsetSeconds={lyricOffset} isLoading={lyricLoading} message={lyricMessage} />
+                <SyncedLyrics expanded onAlign={(seconds) => onLyricOffsetChange(seconds - elapsed)} lines={lyricLines} plainLyrics={plainLyrics} currentSeconds={elapsed} offsetSeconds={lyricOffset} isLoading={lyricLoading} message={lyricMessage} />
               </ScrollView>
             </SafeAreaView>
           </Modal>

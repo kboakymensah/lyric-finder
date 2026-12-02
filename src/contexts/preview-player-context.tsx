@@ -16,6 +16,7 @@ type PreviewPlayerValue = {
   currentSong: PlayableSong | null; currentIndex: number; queue: SavedSong[]; canNext: boolean; canPrevious: boolean;
   isPlaying: boolean; message: string | null; currentSeconds: number; durationSeconds: number; playbackMode: PlaybackMode;
   lyricLines: TimedLyricLine[]; plainLyrics: string | null; lyricLoading: boolean; lyricMessage: string | null; relatedSongs: SongResult[]; relatedLoading: boolean; recentlyPlayed: SavedSong[];
+  lyricOffset: number; setLyricOffset(seconds: number): void;
   libraryQueueSource: LibraryQueueSource | null; startSong(song: SongResult): void; startQueue(songs: SavedSong[]): void; startLibraryQueue(songs: SavedSong[], source: LibraryQueueSource): void; refreshLibraryQueue(songs: SavedSong[]): void; toggleSong(song: SongResult): void; toggle(): void;
   next(): void; previous(): void; seekBy(seconds: number): Promise<void>; seekTo(seconds: number): Promise<void>; setPlaybackMode(mode: PlaybackMode): void; cyclePlaybackMode(): void;
 };
@@ -32,9 +33,11 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   const [libraryQueueSource, setLibraryQueueSource] = useState<LibraryQueueSource | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>('repeat-all');
+  const [lyricsForSong, setLyricsForSong] = useState<string | null>(null);
   const [lyricLines, setLyricLines] = useState<TimedLyricLine[]>([]);
   const [plainLyrics, setPlainLyrics] = useState<string | null>(null);
   const [lyricLoading, setLyricLoading] = useState(false);
+  const [lyricOffsets, setLyricOffsets] = useState<Record<string, number>>({});
   const [lyricMessage, setLyricMessage] = useState<string | null>(null);
   const [relatedSongs, setRelatedSongs] = useState<SongResult[]>([]);
   const [relatedLoading, setRelatedLoading] = useState(false);
@@ -56,6 +59,11 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   const status = useAudioPlaylistStatus(playlist);
   const currentIndex = activeSongs.length ? Math.min(Math.max(status.currentIndex, 0), activeSongs.length - 1) : 0;
   const currentSong = activeSongs[currentIndex] ?? null;
+  const lyricClipId = currentSong ? `${currentSong.id}:${currentSong.previewUrl ?? ''}` : null;
+  const lyricOffset = lyricClipId ? lyricOffsets[lyricClipId] ?? 0 : 0;
+  function setLyricOffset(seconds: number) {
+    if (lyricClipId) setLyricOffsets((offsets) => ({ ...offsets, [lyricClipId]: seconds }));
+  }
   const playbackState = useRef({ id: currentSong?.id, playing: status.playing });
   playbackState.current = { id: currentSong?.id, playing: status.playing };
   const canNext = !single && queue.length > 1 && (playbackMode !== 'normal' || currentIndex < queue.length - 1);
@@ -108,7 +116,15 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (!url) {
-          setMessage('This preview could not play and no replacement was found.');
+          // Rebuild the native item once in case its first load failed transiently.
+          try {
+            playlist.skipTo(currentIndex);
+            playlist.play();
+            setAwaitingPlayback(true);
+            setMessage(null);
+          } catch {
+            setMessage('This preview could not play and no replacement was found.');
+          }
           return;
         }
         recoveredUrls.current.set(currentSong.id, url);
@@ -159,6 +175,9 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
     retried.current.clear();
     pendingQueueRestore.current = null;
     playlist.pause();
+    if (currentSong?.id === song.id && currentSong.previewUrl && status.didJustFinish) {
+      playlist.skipTo(currentIndex);
+    }
     setAwaitingPlayback(false);
     setLibraryQueueSource(null);
     setQueue([]);
@@ -250,7 +269,10 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
     }
     try {
       if (status.playing) playlist.pause();
-      else playlist.play();
+      else {
+        if (status.didJustFinish) playlist.skipTo(currentIndex);
+        playlist.play();
+      }
       setAwaitingPlayback(!status.playing);
       setMessage(null);
     } catch { setMessage('Playback could not start. Please try another preview.'); }
@@ -268,6 +290,7 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!currentSong) return;
     const request = ++lyricRequest.current;
+    setLyricsForSong(null);
     setLyricLines([]); setPlainLyrics(null); setLyricMessage(null);
     setLyricLoading(true);
     void (async () => {
@@ -279,6 +302,7 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
         });
         const plain = plainLyrics || supplied || null;
         if (request !== lyricRequest.current) return;
+        setLyricsForSong(currentSong.id);
         setLyricLines(lines); setPlainLyrics(plain); if (!lines.length && !plain) setLyricMessage('Lyrics aren’t available for this song.');
       } catch { if (request === lyricRequest.current) setLyricMessage('Lyrics aren’t available for this song.'); }
       finally { if (request === lyricRequest.current) setLyricLoading(false); }
@@ -291,6 +315,6 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [currentSong?.id]);
 
-  return <PreviewPlayerContext.Provider value={{ currentSong, currentIndex, queue, canNext, canPrevious, isPlaying: status.playing, message, currentSeconds: status.currentTime, durationSeconds: status.duration || 30, playbackMode, lyricLines, plainLyrics, lyricLoading, lyricMessage, relatedSongs, relatedLoading, recentlyPlayed, libraryQueueSource, startSong, startQueue, startLibraryQueue, refreshLibraryQueue, toggleSong, toggle, next, previous, seekBy, seekTo, setPlaybackMode: setMode, cyclePlaybackMode }}>{children}</PreviewPlayerContext.Provider>;
+  return <PreviewPlayerContext.Provider value={{ currentSong, currentIndex, queue, canNext, canPrevious, isPlaying: status.playing, message, currentSeconds: status.currentTime, durationSeconds: status.duration || 30, playbackMode, lyricOffset, setLyricOffset, lyricLines: lyricsForSong === currentSong?.id ? lyricLines : [], plainLyrics, lyricLoading, lyricMessage, relatedSongs, relatedLoading, recentlyPlayed, libraryQueueSource, startSong, startQueue, startLibraryQueue, refreshLibraryQueue, toggleSong, toggle, next, previous, seekBy, seekTo, setPlaybackMode: setMode, cyclePlaybackMode }}>{children}</PreviewPlayerContext.Provider>;
 }
 export function usePreviewPlayer() { const value = useContext(PreviewPlayerContext); if (!value) throw new Error('usePreviewPlayer must be used inside PreviewPlayerProvider'); return value; }
