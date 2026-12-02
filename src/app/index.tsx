@@ -34,6 +34,7 @@ export default function Home() {
   const previewPlayer = usePreviewPlayer();
   const pendingPreview = useRef<{ song: SongResult; query: string } | null>(null);
   const playingId = previewPlayer.isPlaying ? previewPlayer.currentSong?.id : null;
+  const playingUrl = previewPlayer.currentSong?.previewUrl;
 
   useEffect(() => {
     const pending = pendingPreview.current;
@@ -44,10 +45,10 @@ export default function Home() {
       const stored = await AsyncStorage.getItem(SEARCH_HISTORY_STORAGE_KEY);
       const history = stored ? parseSearchHistory(stored) : [];
       const remaining = history.filter((entry) => entry.song.id !== pending.song.id);
-      const next = addSearchHistory(remaining, [pending.song], pending.query, previewedAt);
+      const next = addSearchHistory(remaining, [{ ...pending.song, previewUrl: playingUrl ?? pending.song.previewUrl }], pending.query, previewedAt);
       await AsyncStorage.setItem(SEARCH_HISTORY_STORAGE_KEY, JSON.stringify(next));
     }).catch(() => setMessage('Could not save this preview to Search History.'));
-  }, [playingId]);
+  }, [playingId, playingUrl]);
   const { openSong } = useSongDetails();
   const { addToPlaylist, data: library, error: libraryError, isFavorite, isLiked, toggleFavorite, toggleSong } = useLibrary();
   const { saveCurrent, saveManual } = useSongLocations();
@@ -172,7 +173,7 @@ export default function Home() {
           hasSearched={hasSearched}
           isPlayingId={previewPlayer.isPlaying ? previewPlayer.currentSong?.id ?? null : null}
           onTogglePreview={(song) => {
-            pendingPreview.current = song.previewUrl && playingId !== song.id ? { song, query: resultQuery } : null;
+            pendingPreview.current = playingId !== song.id ? { song, query: resultQuery } : null;
             previewPlayer.toggleSong(song);
           }}
           isSaved={isLiked}

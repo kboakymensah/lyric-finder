@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { buildPreviewQueue, clampPreviewSeek, shufflePreviewQueue, type PlaybackMode } from '../lib/preview-queue';
+import { resolvePreviewUrl } from '../lib/itunes-catalog';
 import { findRelatedSongs } from '../lib/related-songs';
 import { addRecentlyPlayed, parseRecentlyPlayed } from '../lib/recently-played';
 import { fetchSongLyrics } from '../lib/lyric-fallback';
@@ -40,6 +41,12 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   const [recentlyPlayed, setRecentlyPlayed] = useState<SavedSong[]>([]);
   const lyricRequest = useRef(0);
   const [awaitingPlayback, setAwaitingPlayback] = useState(false);
+  const playRequest = useRef(0);
+  const collectionRequest = useRef(0);
+  const recoveredUrls = useRef(new Map<string, string>());
+  const retried = useRef(new Set<string>());
+  const [additionalQueueSongs, setAdditionalQueueSongs] = useState<{ request: number; songs: SavedSong[] } | null>(null);
+  const [findingPreview, setFindingPreview] = useState(false);
   const shouldAutoplay = useRef(false);
   const playbackModeRef = useRef<PlaybackMode>('repeat-all');
   const pendingQueueRestore = useRef<{ index: number; seconds: number; shouldPlay: boolean } | null>(null);
@@ -49,6 +56,8 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   const status = useAudioPlaylistStatus(playlist);
   const currentIndex = activeSongs.length ? Math.min(Math.max(status.currentIndex, 0), activeSongs.length - 1) : 0;
   const currentSong = activeSongs[currentIndex] ?? null;
+  const playbackState = useRef({ id: currentSong?.id, playing: status.playing });
+  playbackState.current = { id: currentSong?.id, playing: status.playing };
   const canNext = !single && queue.length > 1 && (playbackMode !== 'normal' || currentIndex < queue.length - 1);
   const canPrevious = !single && queue.length > 1 && (playbackMode !== 'normal' || currentIndex > 0);
 
@@ -59,7 +68,7 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!currentSong) return;
+    if (!currentSong || !status.playing) return;
     const savedSong: SavedSong = {
       id: currentSong.id, title: currentSong.title, artist: currentSong.artist, artworkUrl: currentSong.artworkUrl,
       lyricsUrl: currentSong.lyricsUrl, previewUrl: currentSong.previewUrl, listenUrl: currentSong.listenUrl,
@@ -69,7 +78,7 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
       void AsyncStorage.setItem('@lyric-finder/recently-played-v1', JSON.stringify(next));
       return next;
     });
-  }, [currentSong?.id]);
+  }, [currentSong?.id, status.playing]);
 
   useEffect(() => {
     void setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
@@ -83,10 +92,38 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
     }
     const timeout = setTimeout(() => {
       setAwaitingPlayback(false);
-      setMessage('Preview did not start. Tap Play to retry, or use Listen on… to open the track.');
-    }, 10_000);
+      if (!currentSong || retried.current.has(currentSong.id)) {
+        setMessage('Preview did not start. Tap Play to retry, or open the track in your music app.');
+        return;
+      }
+      retried.current.add(currentSong.id);
+      const request = ++playRequest.current;
+      setFindingPreview(true);
+      setMessage('Looking for another preview…');
+      void resolvePreviewUrl(currentSong, currentSong.previewUrl).then((url) => {
+        if (request !== playRequest.current) return;
+        setFindingPreview(false);
+        if (playbackState.current.id !== currentSong.id || playbackState.current.playing) {
+          setMessage(null);
+          return;
+        }
+        if (!url) {
+          setMessage('This preview could not play and no replacement was found.');
+          return;
+        }
+        recoveredUrls.current.set(currentSong.id, url);
+        if (single) {
+          shouldAutoplay.current = true;
+          setSingle({ ...single, previewUrl: url });
+        } else {
+          pendingQueueRestore.current = { index: currentIndex, seconds: 0, shouldPlay: true };
+          setQueue((songs) => songs.map((song) => song.id === currentSong.id ? { ...song, previewUrl: url } : song));
+        }
+        setMessage(null);
+      });
+    }, 5000);
     return () => clearTimeout(timeout);
-  }, [awaitingPlayback, playlist, status.playing]);
+  }, [awaitingPlayback, playlist, status.playing, currentSong, currentIndex, single]);
 
   useEffect(() => {
     if (!shouldAutoplay.current || !sources.length) return;
@@ -101,27 +138,98 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
     try {
       playlist.skipTo(Math.min(restore.index, sources.length - 1));
       void playlist.seekTo(restore.seconds);
-      if (restore.shouldPlay) playlist.play();
+      if (restore.shouldPlay) { playlist.play(); setAwaitingPlayback(true); }
     } catch {
       setMessage('Playback could not continue after your library changed.');
     }
   }, [playlist, sources]);
 
+  useEffect(() => {
+    if (!additionalQueueSongs || additionalQueueSongs.request !== collectionRequest.current || single) return;
+    const additions = additionalQueueSongs.songs.filter((song) => !queue.some((queued) => queued.id === song.id));
+    setAdditionalQueueSongs(null);
+    if (!additions.length) return;
+    pendingQueueRestore.current = { index: currentIndex, seconds: status.currentTime, shouldPlay: status.playing };
+    setQueue([...queue, ...additions]);
+  }, [additionalQueueSongs, currentIndex, queue, single, status.currentTime, status.playing]);
+
   function startSong(song: SongResult) {
-    playlist.pause(); shouldAutoplay.current = Boolean(song.previewUrl); setLibraryQueueSource(null); setQueue([]); setSingle(song); setMessage(song.previewUrl ? null : 'No 30-second preview is available for this song. Open the full track from Song Details.');
+    collectionRequest.current++;
+    const request = ++playRequest.current;
+    retried.current.clear();
+    pendingQueueRestore.current = null;
+    playlist.pause();
+    setAwaitingPlayback(false);
+    setLibraryQueueSource(null);
+    setQueue([]);
+    const url = recoveredUrls.current.get(song.id) ?? song.previewUrl;
+    shouldAutoplay.current = Boolean(url);
+    setSingle({ ...song, previewUrl: url });
+    setFindingPreview(!url);
+    setMessage(url ? null : 'Looking for a 30-second preview…');
+    if (url) return;
+
+    void resolvePreviewUrl(song, null).then((previewUrl) => {
+      if (request !== playRequest.current) return;
+      setFindingPreview(false);
+      if (previewUrl) {
+        recoveredUrls.current.set(song.id, previewUrl);
+        shouldAutoplay.current = true;
+        setSingle({ ...song, previewUrl });
+      }
+      setMessage(previewUrl ? null : 'No 30-second preview was found for this track.');
+    });
   }
+
+  function withRecoveredUrl(song: SavedSong) {
+    const url = recoveredUrls.current.get(song.id);
+    return url ? { ...song, previewUrl: url } : song;
+  }
+
   function beginQueue(songs: SavedSong[]) {
-    const playableSongs = buildPreviewQueue(songs);
+    playRequest.current++;
+    const request = ++collectionRequest.current;
+    retried.current.clear();
+    pendingQueueRestore.current = null;
+    const collection = songs.map(withRecoveredUrl);
+    const playableSongs = buildPreviewQueue(collection);
     const nextQueue = playbackModeRef.current === 'shuffle' ? shufflePreviewQueue(playableSongs) : playableSongs;
     playlist.pause();
-    if (!nextQueue.length) { shouldAutoplay.current = false; setSingle(null); setQueue([]); setMessage('No 30-second previews are available in this collection yet.'); return; }
-    shouldAutoplay.current = true; setSingle(null); setQueue(nextQueue); setMessage(null);
+    setAwaitingPlayback(false);
+    shouldAutoplay.current = nextQueue.length > 0;
+    setSingle(null);
+    setQueue(nextQueue);
+    const missing = collection.filter((song) => !song.previewUrl);
+    setFindingPreview(!nextQueue.length && missing.length > 0);
+    setMessage(nextQueue.length ? null : missing.length ? 'Looking for previews in this collection…' : 'There are no songs in this collection.');
+    if (!missing.length) return;
+
+    let cursor = 0;
+    const recover = async () => {
+      while (request === collectionRequest.current && cursor < missing.length) {
+        const song = missing[cursor++];
+        const url = await resolvePreviewUrl(song, null);
+        if (request === collectionRequest.current && url) recoveredUrls.current.set(song.id, url);
+      }
+    };
+    void Promise.all(Array.from({ length: Math.min(4, missing.length) }, recover)).then(() => {
+      if (request !== collectionRequest.current) return;
+      setFindingPreview(false);
+      const recovered = buildPreviewQueue(missing.map(withRecoveredUrl));
+      if (!nextQueue.length) {
+        shouldAutoplay.current = recovered.length > 0;
+        setQueue(playbackModeRef.current === 'shuffle' ? shufflePreviewQueue(recovered) : recovered);
+        setMessage(recovered.length ? null : 'No 30-second previews were found for this collection.');
+      } else if (recovered.length) {
+        setAdditionalQueueSongs({ request, songs: recovered });
+      }
+    });
   }
   function startQueue(songs: SavedSong[]) { setLibraryQueueSource(null); beginQueue(songs); }
   function startLibraryQueue(songs: SavedSong[], source: LibraryQueueSource) { setLibraryQueueSource(source); beginQueue(songs); }
   function refreshLibraryQueue(songs: SavedSong[]) {
     if (!libraryQueueSource || single) return;
-    const playableSongs = buildPreviewQueue(songs);
+    const playableSongs = buildPreviewQueue(songs.map(withRecoveredUrl));
     const nextQueue = playbackModeRef.current === 'shuffle'
       ? [
           ...queue.filter((song) => playableSongs.some((playable) => playable.id === song.id)),
@@ -135,7 +243,11 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
   }
   function toggleSong(song: SongResult) { if (currentSong?.id === song.id) toggle(); else startSong(song); }
   function toggle() {
-    if (!currentSong?.previewUrl) { setMessage('No 30-second preview is available for this song.'); return; }
+    if (!currentSong || findingPreview) return;
+    if (!currentSong.previewUrl) {
+      startSong({ ...currentSong, lyricSnippet: null, matchScore: 0 });
+      return;
+    }
     try {
       if (status.playing) playlist.pause();
       else playlist.play();
@@ -143,8 +255,8 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
       setMessage(null);
     } catch { setMessage('Playback could not start. Please try another preview.'); }
   }
-  function next() { if (!canNext) return; try { playlist.next(); } catch { setMessage('Playback could not start. Please try another preview.'); } }
-  function previous() { if (!canPrevious) return; try { playlist.previous(); } catch { setMessage('Playback could not start. Please try another preview.'); } }
+  function next() { if (!canNext) return; try { playRequest.current++; setFindingPreview(false); playlist.next(); setAwaitingPlayback(true); } catch { setMessage('Playback could not start. Please try another preview.'); } }
+  function previous() { if (!canPrevious) return; try { playRequest.current++; setFindingPreview(false); playlist.previous(); setAwaitingPlayback(true); } catch { setMessage('Playback could not start. Please try another preview.'); } }
   function setMode(mode: PlaybackMode) { playbackModeRef.current = mode; setPlaybackMode(mode); }
   function cyclePlaybackMode() { const modes: PlaybackMode[] = ['repeat-all', 'repeat-one', 'shuffle', 'normal']; setMode(modes[(modes.indexOf(playbackMode) + 1) % modes.length]); }
   async function seekTo(seconds: number) {
@@ -161,7 +273,7 @@ export function PreviewPlayerProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const supplied = 'plainLyrics' in currentSong ? currentSong.plainLyrics?.trim() : null;
-        const { lines, plainLyrics } = await fetchSongLyrics(currentSong.title, currentSong.artist).catch((error) => {
+        const { lines, plainLyrics } = await fetchSongLyrics(currentSong.title, currentSong.artist, undefined, undefined, true).catch((error) => {
           if (!supplied) throw error;
           return { lines: [], plainLyrics: supplied };
         });

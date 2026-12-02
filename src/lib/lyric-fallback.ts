@@ -17,7 +17,9 @@ export async function fetchSongLyrics(
   artist: string,
   base = process.env.EXPO_PUBLIC_API_BASE_URL,
   fetcher: typeof fetch = fetch,
+  preferTiming = false,
 ): Promise<ReturnType<typeof parseLrclibLyrics>> {
+  let plainFallback: string | null = null;
   if (base) {
     try {
       const response = await fetchWithTimeout(`${base}/lyrics`, {
@@ -31,7 +33,8 @@ export async function fetchSongLyrics(
           lines: Array.isArray(body.lines) ? body.lines as TimedLyricLine[] : [],
           plainLyrics: typeof body.plainLyrics === 'string' ? body.plainLyrics.trim() || null : null,
         };
-        if (lyrics.lines.length || lyrics.plainLyrics) return lyrics;
+        if (lyrics.lines.length || (!preferTiming && lyrics.plainLyrics)) return lyrics;
+        plainFallback = lyrics.plainLyrics;
       }
     } catch {
       // The catalog is also available when the Worker is offline.
@@ -40,14 +43,19 @@ export async function fetchSongLyrics(
 
   const url = `https://lrclib.net/api/search?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`;
   const headers = { 'Lrclib-Client': 'LyricFinder/1.0 (https://github.com/kboakymensah/lyric-finder)' };
-  const response = await fetchWithTimeout(url, { headers }, 7000, fetcher);
-  if (!response.ok) throw new Error('Could not load lyrics from the catalog.');
-  const records = await response.json() as (LrclibRecord & { trackName?: string; artistName?: string })[];
+  const records = await fetchWithTimeout(url, { headers }, 7000, fetcher).then(async (response) => {
+    if (!response.ok) throw new Error('Could not load lyrics from the catalog.');
+    return await response.json() as (LrclibRecord & { trackName?: string; artistName?: string })[];
+  }).catch((error) => {
+    if (!plainFallback) throw error;
+    return [];
+  });
   for (const record of Array.isArray(records) ? records : []) {
     if (typeof record?.trackName !== 'string' || typeof record.artistName !== 'string' || catalogKey(record.trackName) !== catalogKey(title) ||
       catalogKey(record.artistName) !== catalogKey(artist)) continue;
     const lyrics = parseLrclibLyrics(record);
-    if (lyrics.lines.length || lyrics.plainLyrics) return lyrics;
+    if (lyrics.lines.length || (!preferTiming && lyrics.plainLyrics)) return lyrics;
+    plainFallback ??= lyrics.plainLyrics;
   }
-  return { lines: [], plainLyrics: null };
+  return { lines: [], plainLyrics: plainFallback };
 }

@@ -38,7 +38,7 @@ export default function SongScreen() {
       </>}
       {song.lyricsUrl && lyrics.lookup && !lyrics.text && <Pressable accessibilityRole="button" onPress={openLyrics}><Text style={styles.source}>Open lyrics source ›</Text></Pressable>}
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel={song.previewUrl ? 'Play 30-second preview' : 'Preview unavailable'} disabled={!song.previewUrl} onPress={() => player.startSong(result)} style={[styles.goldButton, !song.previewUrl && styles.disabled]}><Text style={styles.goldText}>{song.previewUrl ? '▶  Play 30-second preview' : 'Preview unavailable'}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Play 30-second preview" onPress={() => player.startSong(result)} style={styles.goldButton}><Text style={styles.goldText}>▶  Play 30-second preview</Text></Pressable>
   </ScrollView></SafeAreaView>;
 }
 

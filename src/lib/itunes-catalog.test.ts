@@ -59,3 +59,15 @@ describe('enrichMissingCatalog', () => {
     });
   });
 });
+
+it('looks past a failed preview URL and an unrelated track when recovering audio', async () => {
+  const { resolvePreviewUrl } = await import('./itunes-catalog');
+  const failed = 'https://audio.example/stale.mp3';
+  const fresh = 'https://audio.example/fresh.mp3';
+  const fetcher = vi.fn(async () => Response.json({ results: [
+    { trackName: song.title, artistName: song.artist, previewUrl: failed },
+    { trackName: song.title, artistName: 'Wrong artist', previewUrl: 'https://audio.example/wrong.mp3' },
+    { trackName: song.title, artistName: song.artist, previewUrl: fresh },
+  ] }));
+  await expect(resolvePreviewUrl(song, failed, fetcher)).resolves.toBe(fresh);
+});

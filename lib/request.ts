@@ -7,11 +7,16 @@ export async function fetchWithTimeout(
   fetcher: typeof fetch = fetch,
 ): Promise<Response> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       fetcher(input, { ...init, signal: controller.signal }),
-      new Promise<Response>((_, reject) => setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs)),
+      new Promise<Response>((_, reject) => {
+        timeout = setTimeout(() => {
+          reject(new Error(timeoutMessage));
+          controller.abort();
+        }, timeoutMs);
+      }),
     ]);
   } catch (error) {
     if (controller.signal.aborted) throw new Error(timeoutMessage);

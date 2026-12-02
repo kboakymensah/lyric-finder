@@ -8,6 +8,9 @@ const nativePlaylist = vi.hoisted(() => ({
 const nativeStatus = vi.hoisted(() => ({ currentIndex: 0, trackCount: 0, currentTime: 0, duration: 30, playing: false, error: null }));
 const storage = vi.hoisted(() => ({ getItem: vi.fn().mockResolvedValue(null), setItem: vi.fn().mockResolvedValue(undefined) }));
 
+const resolvePreviewUrl = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+vi.mock('../lib/itunes-catalog', () => ({ resolvePreviewUrl }));
+
 vi.mock('expo-audio', () => ({
   setAudioModeAsync: vi.fn().mockResolvedValue(undefined),
   useAudioPlaylist: ({ sources }: { sources?: string[] }) => {
@@ -37,6 +40,19 @@ describe('PreviewPlayerProvider', () => {
     act(() => rendered.player().startSong(song));
     expect(rendered.player().currentSong).toEqual(song);
     expect(rendered.player().durationSeconds).toBe(30);
+  });
+
+  it('loads recovered audio when a liked song has no preview stored', async () => {
+    nativeStatus.currentIndex = 0;
+    const rendered = renderPlayer();
+    const missing = { ...song, previewUrl: null };
+    resolvePreviewUrl.mockResolvedValueOnce(song.previewUrl);
+
+    await act(async () => { rendered.player().startSong(missing); });
+
+    expect(resolvePreviewUrl).toHaveBeenCalledWith(missing, null);
+    expect(nativePlaylist.sources).toEqual([song.previewUrl]);
+    expect(rendered.player().currentSong?.previewUrl).toBe(song.previewUrl);
   });
 
   it('uses the native playlist status to show the track reached after a queue advances', () => {

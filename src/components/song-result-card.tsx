@@ -118,19 +118,9 @@ export function SongResultCard({
             <Text style={styles.actionText}>{primaryActionLabels[0]}</Text>
           </Pressable>
           {onSaveLocation && <Pressable accessibilityRole="button" accessibilityLabel={`Save a location for ${song.title}`} onPress={() => { setLocationMessage(null); setShowLocationSheet(true); }} style={[styles.actionBar, styles.listenBar]}><Text style={[styles.actionText, styles.listenText]}>Save location</Text></Pressable>}
-          {song.previewUrl ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={previewLabel} onPress={onTogglePreview} style={[styles.actionBar, styles.previewBar]}>
-              <Text style={styles.actionText}>{isPlaying ? 'Pause Preview' : primaryActionLabels[1]}</Text>
-            </Pressable>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Preview unavailable for ${song.title}`}
-              disabled
-              style={[styles.actionBar, styles.previewBar, styles.previewUnavailable]}>
-              <Text style={[styles.actionText, styles.previewUnavailableText]}>Preview unavailable</Text>
-            </Pressable>
-          )}
+          <Pressable accessibilityRole="button" accessibilityLabel={previewLabel} onPress={onTogglePreview} style={[styles.actionBar, styles.previewBar]}>
+            <Text style={styles.actionText}>{isPlaying ? 'Pause Preview' : primaryActionLabels[1]}</Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Choose where to listen to ${song.title}`}
@@ -313,14 +303,6 @@ const styles = StyleSheet.create({
   },
   previewBar: {
     backgroundColor: '#F7C948',
-  },
-  previewUnavailable: {
-    backgroundColor: '#302B1B',
-    borderColor: '#5E5744',
-    borderWidth: 1,
-  },
-  previewUnavailableText: {
-    color: '#BDB6A4',
   },
   listenBar: {
     borderColor: '#F7C948',

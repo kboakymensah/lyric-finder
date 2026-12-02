@@ -65,7 +65,7 @@ describe('SongResultCard', () => {
     expect(text).toContain('“Hello from the other side”');
   });
 
-  it('keeps a disabled preview bar visible when a preview URL is unavailable', () => {
+  it('allows preview lookup when a result has no saved URL', () => {
     let card: ReturnType<typeof create>;
     act(() => {
       card = create(
@@ -82,8 +82,8 @@ describe('SongResultCard', () => {
       );
     });
 
-    const unavailablePreview = card!.root.findByProps({ accessibilityLabel: 'Preview unavailable for Hello' });
-    expect(unavailablePreview.props.disabled).toBe(true);
+    const unavailablePreview = card!.root.findByProps({ accessibilityLabel: 'Play 30-second preview of Hello' });
+    expect(unavailablePreview.props.disabled).toBeUndefined();
   });
 
   it('shows a platform-neutral listening button and a top-right liked button', () => {
